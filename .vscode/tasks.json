@@ -1,0 +1,37 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Frontend: build",
+      "type": "shell",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy", "Bypass",
+        "-Command",
+        "$source = '${workspaceFolder}/wwwroot'; $destination = '${workspaceFolder}/dist/frontend'; if (Test-Path $destination) { Remove-Item $destination -Recurse -Force }; New-Item -ItemType Directory -Force -Path $destination | Out-Null; Copy-Item -Path (Join-Path $source '*') -Destination $destination -Recurse -Force; if (-not (Test-Path (Join-Path $destination 'index.html'))) { throw 'Frontend build failed: index.html was not created.' }; Write-Host 'Frontend build complete: dist/frontend'"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Backend: build",
+      "command": "dotnet",
+      "type": "process",
+      "args": [ "build", "${workspaceFolder}/AeroAuth.Api.csproj" ],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "Backend: watch",
+      "command": "dotnet",
+      "type": "process",
+      "args": [ "watch", "run", "--project", "${workspaceFolder}/AeroAuth.Api.csproj" ],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "All: build",
+      "dependsOrder": "sequence",
+      "dependsOn": [ "Frontend: build", "Backend: build" ],
+      "problemMatcher": []
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+### Use the VS Code "REST Client" extension (humao.rest-client). Click "Send Request" above each request.
+@host = http://localhost:5080
+
+### 1. Sign in as Admin QA (development only) and keep the token
+# @name adminLogin
+POST {{host}}/api/auth/dev-login
+Content-Type: application/json
+
+{ "identity": "admin@aeroauth.local" }
+
+###
+@adminToken = {{adminLogin.response.body.token}}
+
+### 2. Sign in as a GAT (External AMO) user
+# @name amoLogin
+POST {{host}}/api/auth/dev-login
+Content-Type: application/json
+
+{ "identity": "gat.user@aeroauth.local" }
+
+###
+@amoToken = {{amoLogin.response.body.token}}
+
+### 3. AMO sees only its own staff (tenant isolation)
+GET {{host}}/api/staff
+Authorization: Bearer {{amoToken}}
+
+### 4. Admin sees every organization
+GET {{host}}/api/staff
+Authorization: Bearer {{adminToken}}
+
+### 5. AMO adds a staff member. It is saved as Pending.
+POST {{host}}/api/staff
+Authorization: Bearer {{amoToken}}
+Content-Type: application/json
+
+{
+  "stationId": 1,
+  "staffNumber": "G-1090",
+  "fullName": "Faisal Nasser",
+  "email": "faisal@gat.example",
+  "aml": [ { "naaId": 1, "amlNumber": "5120", "issueDate": "2025-02-01", "expiryDate": "2028-02-01" } ],
+  "scope": [ { "aircraftTypeId": 1, "scopeBasis": "AMLEndorsed", "amlIndex": 0, "category": "B1", "level": "Line", "location": "RUH", "effectiveFrom": "2026-10-20" } ]
+}
+
+### 6. Admin QA review queue
+GET {{host}}/api/review/queue
+Authorization: Bearer {{adminToken}}
+
+### 7. Approve the staff member (change the id)
+PUT {{host}}/api/review/staff/2
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "decision": "Approved", "comment": "Documents verified." }
+
+### 8. Freeze a staff member with a reason
+POST {{host}}/api/staff/1/freeze
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "freezeReasonId": 2, "notes": "Refresher overdue" }
+
+### 9. Unfreeze
+POST {{host}}/api/staff/1/unfreeze
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "notes": "Refresher completed" }
+
+### 10. Log a training session as the AMO (trainer 1 is the seeded approved trainer)
+POST {{host}}/api/training-sessions
+Authorization: Bearer {{amoToken}}
+Content-Type: application/json
+
+{ "stationId": 1, "trainerStaffId": 1, "sessionDate": "2026-10-20", "venue": "RUH training room",
+  "materialIds": [ 1 ], "attendeeStaffIds": [ 1 ] }
+
+### 11. Approve the session. Certificates are numbered and emailed (logged in development).
+PUT {{host}}/api/review/training-session/1
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "decision": "Approved" }
+
+### 12. CAASL approvals expiring within 90 days
+GET {{host}}/api/caasl-approvals/expiring?days=90
+Authorization: Bearer {{adminToken}}
+
+### 13. Admin actions log
+GET {{host}}/api/audit
+Authorization: Bearer {{adminToken}}
+
+### 14. Generate the numbered certifying staff register
+POST {{host}}/api/reports/certifying-staff-register
+Authorization: Bearer {{adminToken}}
+
+### 15. Tenant isolation check: the AMO asks for another organization. The server ignores the request and still returns only its own data.
+GET {{host}}/api/staff?organizationId=2
+Authorization: Bearer {{amoToken}}
