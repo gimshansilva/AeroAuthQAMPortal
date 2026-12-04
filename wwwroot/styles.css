@@ -203,9 +203,19 @@ tbody tr:hover { background: #fbfcfb; }
 
 body { background: var(--paper); color: var(--ink); }
 .login-screen, .portal { min-height: 100vh; display: block; background: var(--paper); }
-#login-screen.login-screen { position: relative; isolation: isolate; overflow: hidden; background: #0c3545; }
+#login-screen.login-screen { position: relative; isolation: isolate; background: #0c3545; }
 #login-screen::before { content: ''; position: absolute; z-index: -1; inset: 0; background: linear-gradient(120deg, rgba(1, 35, 51, .7), rgba(1, 60, 78, .42) 55%, rgba(1, 35, 51, .58)); pointer-events: none; }
-.login-page-image { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+.login-page-image, .portal-page-image { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+#portal.portal { position: relative; isolation: isolate; background: #0c3545; }
+#portal::before { content: ''; position: absolute; z-index: -1; inset: 0; background: linear-gradient(120deg, rgba(1, 35, 51, .72), rgba(1, 60, 78, .5) 55%, rgba(1, 35, 51, .62)); pointer-events: none; }
+#portal > .topbar { background: rgba(1, 75, 99, .82); backdrop-filter: blur(8px); }
+#portal .page-heading .eyebrow { color: #c9eff5; }
+#portal .page-heading h1 { color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,.4); }
+#portal .page-heading > div > p:last-child, #portal .page-heading .date-label { color: rgba(255,255,255,.92); text-shadow: 0 1px 4px rgba(0,0,0,.4); }
+#portal .loading-state { color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.4); }
+#portal .site-footer { color: rgba(255,255,255,.92); }
+#portal .footer-text { color: rgba(255,255,255,.92); }
+#portal .footer-tag { color: #b6ecfa; }
 #login-screen > .topbar { background: rgba(1, 75, 99, .78); backdrop-filter: blur(8px); }
 #login-screen .login-shell .eyebrow { color: #c9eff5; }
 #login-screen .login-shell .header h1 { color: #fff; }
