@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#015d7d">
   <title>AeroAuth QA Management Portal</title>
   <link rel="icon" type="image/png" href="/images/srilankan-airlines-logo.png">
-  <link rel="stylesheet" href="/styles.css?v=19">
-  <script type="module" src="/app.js?v=6"></script>
+  <link rel="stylesheet" href="/styles.css?v=22">
+  <script type="module" src="/app.js?v=7"></script>
 </head>
 <body>
   <div id="login-screen" class="login-screen">
@@ -18,7 +18,13 @@
           <img class="brand-logo" src="/images/srilankan-airlines-logo.png" alt="SriLankan Airlines" onerror="this.closest('.brand').classList.add('logo-fallback')">
           <span class="brand-text"><strong>SriLankan Airlines</strong><small>QA Management Portal</small></span>
         </a>
-        <div class="header-status"><span></span> Development console <strong>LIVE</strong></div>
+        <div class="login-topbar-actions">
+          <button class="button button-quiet theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark mode" aria-pressed="false" title="Switch to dark mode">
+            <span class="theme-toggle-icon" aria-hidden="true">☾</span>
+            <span class="theme-toggle-label">Dark mode</span>
+          </button>
+          <div class="header-status"><span></span> Development console <strong>LIVE</strong></div>
+        </div>
       </div>
     </header>
     <main class="page-shell login-shell">
@@ -81,6 +87,10 @@
           <button class="nav-link admin-only" data-page="reference-data">Reference data</button>
         </nav>
         <div class="topbar-actions">
+          <button class="button button-quiet theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark mode" aria-pressed="false" title="Switch to dark mode">
+            <span class="theme-toggle-icon" aria-hidden="true">☾</span>
+            <span class="theme-toggle-label">Dark mode</span>
+          </button>
           <button id="refresh-button" class="button button-quiet" type="button" title="Refresh portal data">Refresh <span aria-hidden="true">↻</span></button>
           <div class="user-menu">
             <div class="avatar" id="user-avatar">AA</div>

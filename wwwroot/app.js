@@ -1,11 +1,13 @@
 import {
-  state, $, loginScreen, portal, pageContent, value, escapeHtml, isInternal, isAdmin, isAmo,
+  state, $, loginScreen, portal, pageContent, value, escapeHtml, isInternal, isAdmin, isAmo, initializeTheme,
   api, notify, showLogin, showPortal, signOut
-} from './js/core.js?v=6';
+} from './js/core.js?v=7';
 import {
   statusPill, formatDate, tableMarkup, filtered, sectionHeading, staffRows, trainingRows,
   approvalRows, nominationRows, reviewRows, renderReferenceData, renderOverview
 } from './js/render.js';
+
+initializeTheme();
 
 async function loadData() {
   pageContent.innerHTML = '<div class="loading-state">Loading authorization data…</div>';

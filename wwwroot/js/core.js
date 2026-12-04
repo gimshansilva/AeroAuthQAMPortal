@@ -14,6 +14,31 @@ export const loginScreen = $('#login-screen');
 export const portal = $('#portal');
 export const pageContent = $('#page-content');
 
+function updateThemeButtons(theme) {
+  const nextTheme = theme === 'dark' ? 'light' : 'dark';
+  document.querySelectorAll('[data-theme-toggle]').forEach((button) => {
+    button.querySelector('.theme-toggle-icon').textContent = theme === 'dark' ? '☀' : '☾';
+    button.querySelector('.theme-toggle-label').textContent = `${nextTheme === 'dark' ? 'Dark' : 'Light'} mode`;
+    button.setAttribute('aria-label', `Switch to ${nextTheme} mode`);
+    button.setAttribute('aria-pressed', String(theme === 'dark'));
+    button.title = `Switch to ${nextTheme} mode`;
+  });
+}
+
+export function initializeTheme() {
+  let theme = localStorage.getItem('aeroauth-theme') === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = theme;
+  updateThemeButtons(theme);
+  document.querySelectorAll('[data-theme-toggle]').forEach((button) => {
+    button.addEventListener('click', () => {
+      theme = theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = theme;
+      localStorage.setItem('aeroauth-theme', theme);
+      updateThemeButtons(theme);
+    });
+  });
+}
+
 export function value(row, key) {
   if (!row) return undefined;
   const found = Object.keys(row).find((candidate) => candidate.toLowerCase() === key.toLowerCase());
