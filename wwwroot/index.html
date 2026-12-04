@@ -6,17 +6,19 @@
   <meta name="theme-color" content="#015d7d">
   <title>AeroAuth QA Management Portal</title>
   <link rel="icon" type="image/png" href="/images/srilankan-airlines-logo.png">
-  <link rel="stylesheet" href="/styles.css?v=12">
+  <link rel="stylesheet" href="/styles.css?v=17">
   <script type="module" src="/app.js?v=6"></script>
 </head>
 <body>
   <div id="login-screen" class="login-screen">
+  <img class="login-page-image" src="/images/aircraft-maintenance-login.jpg" alt="" aria-hidden="true" fetchpriority="high">
     <header class="topbar">
       <div class="topbar-inner">
         <a class="brand" href="/" aria-label="SriLankan Airlines home">
           <img class="brand-logo" src="/images/srilankan-airlines-logo.png" alt="SriLankan Airlines" onerror="this.closest('.brand').classList.add('logo-fallback')">
           <span class="brand-text"><strong>SriLankan Airlines</strong><small>QA Management Portal</small></span>
         </a>
+        <div class="header-status"><span></span> Development console <strong>LIVE</strong></div>
       </div>
     </header>
     <main class="page-shell login-shell">
@@ -26,22 +28,23 @@
           <h1>AeroAuth QA Management Portal</h1>
           <p class="subtitle">Manage certifying staff, training records and organization approvals.</p>
         </div>
-        <div class="header-status"><span></span> Development console <strong>LIVE</strong></div>
       </section>
-      <section class="content-panel login-card">
-        <div class="panel-heading">
-          <div><h2>Sign in to AeroAuth</h2><p>Enter your AeroAuth username and password.</p></div>
-        </div>
-        <form id="login-form" class="login-form">
-          <label for="identity">Username</label>
-          <input id="identity" name="identity" type="text" autocomplete="username" placeholder="name@aeroauth.local" required>
-          <label for="password">Password</label>
-          <input id="password" name="password" type="password" autocomplete="current-password" required>
-          <p class="login-note">Development accounts use the shared password <strong>AeroAuth#Dev2026</strong>.</p>
-          <div class="login-actions"><button class="button button-primary" type="submit">Continue to portal <span aria-hidden="true">→</span></button></div>
-          <p id="login-error" class="form-error" role="alert" hidden></p>
-        </form>
-      </section>
+      <div class="login-showcase">
+        <section class="content-panel login-card">
+          <div class="panel-heading">
+            <div><h2>Sign in to AeroAuth</h2><p>Enter your AeroAuth username and password.</p></div>
+          </div>
+          <form id="login-form" class="login-form">
+            <label for="identity">Username</label>
+            <input id="identity" name="identity" type="text" autocomplete="username" placeholder="name@aeroauth.local" required>
+            <label for="password">Password</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" required>
+            <p class="login-note">Development accounts use the shared password <strong>AeroAuth#Dev2026</strong>.</p>
+            <div class="login-actions"><button class="button button-primary" type="submit">Continue to portal <span aria-hidden="true">→</span></button></div>
+            <p id="login-error" class="form-error" role="alert" hidden></p>
+          </form>
+        </section>
+      </div>
       <footer class="site-footer">
         <div class="footer-brand">
           <div class="footer-logos">
