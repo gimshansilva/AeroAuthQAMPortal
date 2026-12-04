@@ -1,5 +1,6 @@
 using AeroAuth.Api.Data;
 using AeroAuth.Api.Models;
+using AeroAuth.Api.Auth;
 using Dapper;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -7,18 +8,32 @@ using Microsoft.AspNetCore.Mvc;
 namespace AeroAuth.Api.Controllers;
 
 [ApiController, Route("api/training-materials"), Authorize]
-public class TrainingMaterialsController(IDbConnectionFactory db) : ControllerBase
+public class TrainingMaterialsController(IDbConnectionFactory db, ICurrentUser me) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] bool includeInactive = false)
     {
         using var c = db.Create();
         return Ok(await c.QueryAsync(@"
-            SELECT MaterialId, Title, ModuleType, Edition, FilePath, IsCurrent
+            SELECT MaterialId, Title, ModuleType, Edition, FilePath, IsCurrent,
+                   EffectiveDate, IsSupplementary, SupplementsModuleType, OrganizationId, StationId, IsActive
             FROM dbo.TrainingMaterials
-            WHERE (@IncludeAll = 1 OR IsCurrent = 1)
+            WHERE (@IncludeAll = 1 OR (IsCurrent = 1 AND IsActive = 1))
+              AND (
+                @IsAdmin = 1
+                OR ModuleType IN ('Procedures','Refresher')
+                OR (@OrgId IS NOT NULL AND ModuleType='Adhoc'
+                    AND (OrganizationId IS NULL OR OrganizationId=@OrgId)
+                    AND (StationId IS NULL OR EXISTS (
+                        SELECT 1 FROM dbo.Staff s
+                        WHERE s.OrganizationId=@OrgId AND s.StationId=StationId)))
+              )
             ORDER BY Title, CreatedAt DESC, MaterialId DESC",
-            new { IncludeAll = includeInactive && User.IsInRole("AdminQA") ? 1 : 0 }));
+            new {
+                IncludeAll = includeInactive && User.IsInRole("AdminQA") ? 1 : 0,
+                IsAdmin = User.IsInRole("AdminQA") ? 1 : 0,
+                OrgId = me.ScopeOrganization(null)
+            }));
     }
 
     [HttpPost, Authorize(Policy = "AdminQA")]

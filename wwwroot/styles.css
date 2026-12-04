@@ -321,6 +321,7 @@ tbody tr:hover td { background: #f5f9fb; }
 .dialog-header h2 { margin: 0; color: #1f2937; font: 700 18px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
 .dialog-close { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border: 1px solid #dfeaf1; border-radius: 50%; color: #64748b; background: white; font-size: 19px; line-height: 1; }
 .dialog-close:hover { color: #015d7d; background: #e5f4f8; }
+.dialog-notification { margin: 14px 20px 0; padding: 12px 14px; border: 1px solid #e8b8b5; border-radius: 8px; color: #8f302b; background: #fff1f0; font-size: 12px; font-weight: 600; line-height: 1.5; }
 .dialog-content { padding: 0; }
 .dialog-form { padding: 20px; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
 .dialog-form .field { min-width: 0; display: flex; flex-direction: column; gap: 6px; }

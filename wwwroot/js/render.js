@@ -1,4 +1,4 @@
-import { state, value, escapeHtml, isAdmin, isInternal, isAmo } from './core.js';
+import { state, value, escapeHtml, isAdmin, isInternal, isAmo } from './core.js?v=6';
 
 export function statusPill(status) {
   const normalized = String(status || 'Unknown');

@@ -6,7 +6,7 @@ public static class Sql
     public const string StaffSelect = @"
         SELECT s.StaffId, s.OrganizationId, o.Abbreviation AS OrganizationAbbreviation,
                s.StationId, st.StationCode, s.StaffNumber, s.FullName, s.Email,
-             s.IsActive, s.IsFrozen, s.IsTrainer, s.ReviewStatus, auth.AuthorizationStatus,
+             s.IsActive, s.IsFrozen, s.IsTrainer, s.ProceduresTrainingComplete, s.ReviewStatus, auth.AuthorizationStatus,
              s.LastVerifiedDate,
              CASE WHEN s.ReviewStatus <> 'Approved' THEN 'Pending'
                   WHEN s.LastVerifiedDate IS NULL

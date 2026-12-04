@@ -1,6 +1,7 @@
 using AeroAuth.Api.Auth;
 using AeroAuth.Api.Data;
 using AeroAuth.Api.Models;
+using AeroAuth.Api.Services;
 using Dapper;
 using System.Security.Cryptography;
 using System.Text;
@@ -11,8 +12,90 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace AeroAuth.Api.Controllers;
 
 [ApiController, Route("api/auth")]
-public class AuthController(IDbConnectionFactory db, TokenService tokens, IWebHostEnvironment env, ICurrentUser me) : ControllerBase
+public class AuthController(IDbConnectionFactory db, TokenService tokens, IWebHostEnvironment env, ICurrentUser me, INotifier notifier) : ControllerBase
 {
+    [HttpPost("otp-challenge"), AllowAnonymous]
+    [EnableRateLimiting("login")]
+    public async Task<IActionResult> OtpChallenge(OtpChallengeRequest req)
+    {
+        using var c = db.Create();
+        var account = await c.QuerySingleOrDefaultAsync<UserRow>(@"
+            SELECT UserId, IdentityName, DisplayName, Role, OrganizationId
+            FROM dbo.Users WHERE IdentityName=@Username AND IsActive=1",
+            new { req.Username });
+        if (account is null) return Ok(new { delivered = false, message = "If the account exists, an OTP will be sent." });
+
+        var code = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(code))).ToLowerInvariant();
+        await c.ExecuteAsync(@"
+            INSERT dbo.LoginOtps (UserId, CodeHash, Destination, Channel, ExpiresAt)
+            VALUES (@UserId, @CodeHash, @Destination, 'Email', DATEADD(minute,10,SYSUTCDATETIME()))",
+            new { account.UserId, CodeHash = hash, Destination = account.IdentityName });
+        await notifier.SendAsync(account.IdentityName, "AeroAuth verification code",
+            $"Your AeroAuth OTP is {code}. It expires in 10 minutes.");
+        return Ok(new { delivered = true, expiresInMinutes = 10 });
+    }
+
+    [HttpPost("otp-verify"), AllowAnonymous]
+    [EnableRateLimiting("login")]
+    public async Task<IActionResult> OtpVerify(OtpVerifyRequest req)
+    {
+        using var c = db.Create();
+        await c.OpenAsync();
+        using var tx = c.BeginTransaction();
+        var account = await c.QuerySingleOrDefaultAsync<UserRow>(@"
+            SELECT UserId, IdentityName, DisplayName, Role, OrganizationId
+            FROM dbo.Users WHERE IdentityName=@Username AND IsActive=1",
+            new { req.Username }, tx);
+        if (account is null) return Unauthorized(new { error = "Invalid OTP." });
+
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(req.Code))).ToLowerInvariant();
+        var otp = await c.QuerySingleOrDefaultAsync<int>(@"
+            SELECT TOP 1 OtpId FROM dbo.LoginOtps
+            WHERE UserId=@UserId AND CodeHash=@Hash AND ConsumedAt IS NULL
+              AND ExpiresAt>=SYSUTCDATETIME()
+            ORDER BY OtpId DESC",
+            new { account.UserId, Hash = hash }, tx);
+        if (otp == 0) return Unauthorized(new { error = "Invalid or expired OTP." });
+
+        await c.ExecuteAsync("UPDATE dbo.LoginOtps SET ConsumedAt=SYSUTCDATETIME() WHERE OtpId=@OtpId",
+            new { OtpId = otp }, tx);
+        await c.ExecuteAsync("UPDATE dbo.Users SET LastLoginAt=SYSUTCDATETIME(), FailedLoginCount=0, LockoutUntil=NULL WHERE UserId=@UserId",
+            new { account.UserId }, tx);
+        tx.Commit();
+
+        var token = tokens.Create(account);
+        return Ok(new { token, user = account });
+    }
+
+    /// <summary>Development-only identity login. Disabled outside the Development environment.</summary>
+    [HttpPost("dev-login"), AllowAnonymous]
+    [EnableRateLimiting("login")]
+    public async Task<IActionResult> DevLogin(DevLoginRequest req)
+    {
+        if (!env.IsDevelopment()) return NotFound();
+
+        using var c = db.Create();
+        var account = await c.QuerySingleOrDefaultAsync<UserRow>(@"
+            SELECT UserId, IdentityName, DisplayName, Role, OrganizationId
+            FROM dbo.Users
+            WHERE IdentityName = @Identity AND IsActive = 1",
+            new { req.Identity });
+        if (account is null) return Unauthorized(new { error = "Unknown or inactive development identity." });
+
+        var token = tokens.Create(account);
+        Response.Cookies.Append("AeroAuth.Session", token, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = false,
+            SameSite = SameSiteMode.Strict,
+            IsEssential = true,
+            Path = "/",
+            Expires = DateTimeOffset.UtcNow.AddMinutes(30)
+        });
+        return Ok(new { token, user = account });
+    }
+
     /// <summary>Authenticates an active user with a username and password.</summary>
     [HttpPost("login"), AllowAnonymous]
     [EnableRateLimiting("login")]

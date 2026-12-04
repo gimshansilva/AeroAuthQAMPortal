@@ -43,6 +43,16 @@ export function isAmo() {
 }
 
 export function notify(message, error = false) {
+  const dialog = $('#record-dialog');
+  const dialogNotice = $('#dialog-notification');
+  if (dialog?.open && dialogNotice) {
+    dialogNotice.textContent = message;
+    dialogNotice.classList.toggle('error', error);
+    dialogNotice.hidden = false;
+    dialog.querySelector('.record-dialog-frame').scrollTop = 0;
+    return;
+  }
+
   const toast = $('#toast');
   toast.textContent = message;
   toast.classList.toggle('error', error);
@@ -66,6 +76,8 @@ export function showPortal() {
   document.querySelectorAll('.internal-only').forEach((item) => { item.hidden = !isInternal(); });
   document.querySelectorAll('.admin-only').forEach((item) => { item.hidden = !isAdmin(); });
   document.querySelectorAll('.amo-only').forEach((item) => { item.hidden = !isAmo(); });
+  document.querySelectorAll('.amo-hidden').forEach((item) => { item.hidden = isAmo(); });
+  document.querySelectorAll('.admin-internal-only').forEach((item) => { item.hidden = !isAdmin() && !['InternalQA'].includes(userRole()); });
 }
 
 export async function signOut() {

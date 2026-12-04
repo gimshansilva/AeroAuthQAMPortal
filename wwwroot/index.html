@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#015d7d">
   <title>AeroAuth QA Management Portal</title>
   <link rel="icon" type="image/png" href="/images/srilankan-airlines-logo.png">
-  <link rel="stylesheet" href="/styles.css?v=11">
-  <script type="module" src="/app.js?v=4"></script>
+  <link rel="stylesheet" href="/styles.css?v=12">
+  <script type="module" src="/app.js?v=6"></script>
 </head>
 <body>
   <div id="login-screen" class="login-screen">
@@ -69,11 +69,12 @@
           <button class="nav-link" data-page="staff">Certifying staff</button>
           <button class="nav-link" data-page="training">Training sessions</button>
           <button class="nav-link" data-page="trainer-nominations">Trainer nominations</button>
-          <button class="nav-link" data-page="approvals">CAASL approvals</button>
+          <button class="nav-link admin-internal-only" data-page="approvals">CAASL approvals</button>
+          <button class="nav-link" data-page="training-materials">Training materials</button>
           <button class="nav-link internal-only" data-page="review">Review queue <span id="review-count" class="nav-count" hidden></span></button>
           <button class="nav-link internal-only" data-page="audit">Audit trail</button>
-          <button class="nav-link" data-page="organizations">Organizations</button>
-          <button class="nav-link internal-only" data-page="reference-data">Reference data</button>
+          <button class="nav-link amo-hidden" data-page="organizations">Organizations</button>
+          <button class="nav-link admin-only" data-page="reference-data">Reference data</button>
         </nav>
         <div class="topbar-actions">
           <button id="refresh-button" class="button button-quiet" type="button" title="Refresh portal data">Refresh <span aria-hidden="true">↻</span></button>
@@ -106,6 +107,7 @@
         <h2 id="record-dialog-title"></h2>
         <button id="dialog-close" class="dialog-close" type="button" aria-label="Close dialog">×</button>
       </header>
+      <div id="dialog-notification" class="dialog-notification" role="alert" hidden></div>
       <div id="record-dialog-content" class="dialog-content"></div>
     </div>
   </dialog>

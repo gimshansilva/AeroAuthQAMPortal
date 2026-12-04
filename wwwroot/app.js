@@ -1,7 +1,7 @@
 import {
   state, $, loginScreen, portal, pageContent, value, escapeHtml, isInternal, isAdmin, isAmo,
   api, notify, showLogin, showPortal, signOut
-} from './js/core.js';
+} from './js/core.js?v=6';
 import {
   statusPill, formatDate, tableMarkup, filtered, sectionHeading, staffRows, trainingRows,
   approvalRows, nominationRows, reviewRows, renderReferenceData, renderOverview
@@ -49,7 +49,7 @@ function setPage(page) {
   });
   const titles = {
     staff: 'Certifying staff', training: 'Training sessions', 'trainer-nominations': 'Trainer nominations',
-    approvals: 'CAASL approvals', review: 'Review queue', audit: 'Audit trail',
+    approvals: 'CAASL approvals', 'training-materials': 'Training materials', review: 'Review queue', audit: 'Audit trail',
     organizations: 'Organizations', 'reference-data': 'Reference data', overview: 'Overview'
   };
   const title = titles[page] || 'Overview';
@@ -70,6 +70,10 @@ function organizationField() {
 function showDialog(title, content) {
   $('#record-dialog-title').textContent = title;
   $('#record-dialog-content').innerHTML = content;
+  const notice = $('#dialog-notification');
+  notice.textContent = '';
+  notice.hidden = true;
+  notice.classList.remove('error');
   $('#record-dialog').showModal();
 }
 
@@ -123,6 +127,35 @@ function openActionForm(kind, staffId = '') {
     if (!staff) return notify('Staff record is no longer available.', true);
     title = 'Edit staff record';
     content = `<form class="dialog-form" data-action-form="edit-staff" data-id="${escapeHtml(staffId)}"><div class="field"><label for="form-edit-name">Full name</label><input id="form-edit-name" name="fullName" maxlength="150" value="${escapeHtml(value(staff, 'fullName'))}" required></div><div class="field"><label for="form-edit-email">Email</label><input id="form-edit-email" name="email" type="email" maxlength="256" value="${escapeHtml(value(staff, 'email') || '')}"></div><div class="field"><label for="form-edit-active">Account status</label><select id="form-edit-active" name="isActive"><option value="true" ${value(staff, 'isActive') ? 'selected' : ''}>Active</option><option value="false" ${value(staff, 'isActive') ? '' : 'selected'}>Inactive</option></select></div><div class="field field-wide"><label for="form-edit-notes">Audit note</label><textarea id="form-edit-notes" name="notes" maxlength="500" rows="3" required></textarea></div><div class="dialog-actions field-wide"><button class="button button-quiet" type="button" data-dialog-cancel>Cancel</button><button class="button button-primary" type="submit">Save audited change</button></div></form>`;
+  } else if (kind === 'scope') {
+    const staff = state.staffDetails?.staff;
+    if (!staff || String(value(staff, 'staffId')) !== String(staffId)) return notify('Staff details are no longer available.', true);
+    const aircraftTypes = state.data.aircraftTypes.filter((item) => value(item, 'isActive') !== false);
+    const amls = state.staffDetails.aml || [];
+    title = 'Add authorization scope';
+    content = `<form class="dialog-form" data-action-form="scope" data-id="${escapeHtml(staffId)}">
+      <div class="field"><label for="form-scope-aircraft">Aircraft type</label><select id="form-scope-aircraft" name="aircraftTypeId" required>${optionMarkup(aircraftTypes, 'id', 'name')}</select></div>
+      <div class="field"><label for="form-scope-basis">Scope basis</label><select id="form-scope-basis" name="scopeBasis" required><option value="AMLEndorsed">AML endorsed</option><option value="MOETaskBased">MOE task-based</option></select></div>
+      <div class="field"><label for="form-scope-aml">Backing AML</label><select id="form-scope-aml" name="staffAmlId" required>${optionMarkup(amls, 'staffAmlId', (item) => `${value(item, 'amlNumber')} · ${value(item, 'naaCode')}`)}</select></div>
+      <div class="field"><label for="form-scope-category">Category</label><input id="form-scope-category" name="category" maxlength="50" required></div>
+      <div class="field"><label for="form-scope-level">Level</label><input id="form-scope-level" name="level" maxlength="30" required></div>
+      <div class="field"><label for="form-scope-location">Location</label><input id="form-scope-location" name="location" maxlength="100"></div>
+      <div class="field"><label for="form-scope-from">Effective from</label><input id="form-scope-from" name="effectiveFrom" type="date" value="${today}" required></div>
+      <div class="field"><label for="form-scope-to">Effective to</label><input id="form-scope-to" name="effectiveTo" type="date"></div>
+      <div class="field field-wide"><label for="form-scope-notes">Audit note</label><textarea id="form-scope-notes" name="notes" maxlength="500" required></textarea></div>
+      <div class="dialog-actions field-wide"><button class="button button-quiet" type="button" data-dialog-cancel>Cancel</button><button class="button button-primary" type="submit">Add approved scope</button></div>
+    </form>`;
+  } else if (kind === 'scope-end') {
+    const [targetStaffId, scopeId] = String(staffId).split(':');
+    const scope = (state.staffDetails?.scope || []).find((item) => String(value(item, 'scopeId')) === scopeId);
+    if (!scope) return notify('Scope record is no longer available.', true);
+    title = 'End authorization scope';
+    content = `<form class="dialog-form" data-action-form="end-scope" data-id="${escapeHtml(targetStaffId)}" data-scope-id="${escapeHtml(scopeId)}">
+      <p class="form-help field-wide">${escapeHtml(value(scope, 'aircraftType'))} · ${escapeHtml(value(scope, 'category'))}/${escapeHtml(value(scope, 'level'))}</p>
+      <div class="field field-wide"><label for="form-scope-end-date">Effective to</label><input id="form-scope-end-date" name="effectiveTo" type="date" min="${escapeHtml(String(value(scope, 'effectiveFrom')).slice(0, 10))}" value="${today}" required></div>
+      <div class="field field-wide"><label for="form-scope-end-notes">Audit note</label><textarea id="form-scope-end-notes" name="notes" maxlength="500" required></textarea></div>
+      <div class="dialog-actions field-wide"><button class="button button-quiet" type="button" data-dialog-cancel>Cancel</button><button class="button button-primary" type="submit">End scope</button></div>
+    </form>`;
   } else if (kind === 'training') {
     title = 'Log training session';
     content = `<form class="dialog-form" data-action-form="training">
@@ -136,7 +169,12 @@ function openActionForm(kind, staffId = '') {
       <div class="dialog-actions field-wide"><button class="button button-quiet" type="button" data-dialog-cancel>Cancel</button><button class="button button-primary" type="submit">Submit session for review</button></div>
     </form>`;
   } else if (kind === 'nomination') {
-    const candidates = state.data.staff.filter((item) => value(item, 'isActive') && !value(item, 'isFrozen') && !value(item, 'isTrainer') && value(item, 'reviewStatus') === 'Approved');
+    const candidates = state.data.staff.filter((item) =>
+      value(item, 'isActive') &&
+      !value(item, 'isFrozen') &&
+      !value(item, 'isTrainer') &&
+      value(item, 'reviewStatus') === 'Approved' &&
+      value(item, 'proceduresTrainingComplete') === true);
     title = 'Nominate a trainer';
     content = `<form class="dialog-form" data-action-form="nomination">
       <div class="field field-wide"><label for="form-nominee">Eligible staff member</label><select id="form-nominee" name="staffId" required>${optionMarkup(candidates, 'staffId', (item) => `${value(item, 'fullName')} · ${value(item, 'staffNumber')} · ${value(item, 'stationCode')}`)}</select></div>
@@ -229,6 +267,15 @@ function renderPage() {
   } else if (state.page === 'approvals') {
     title = 'CAASL approvals'; description = 'Approval references and remaining validity.'; headers = ['Organization', 'Reference', 'Valid to', 'Remaining', 'Status', 'Actions']; rows = approvalRows(filtered(state.data.approvals, ['organizationAbbreviation', 'referenceNumber', 'status']));
     if (isAdmin()) actions = '<button class="button button-primary" data-open-form="approval">Add approval</button>';
+  } else if (state.page === 'training-materials') {
+    const materials = state.data.materials.filter((item) => !isAmo() || value(item, 'isActive') !== false);
+    const grouped = ['Procedures', 'Refresher', 'Adhoc'].map((moduleType) => {
+      const items = materials.filter((item) => value(item, 'moduleType') === moduleType);
+      const cards = items.map((item) => `<tr><td><strong>${escapeHtml(value(item, 'title'))}</strong><small class="table-subtext">${escapeHtml(value(item, 'edition') || 'Edition')}</small></td><td>${escapeHtml(value(item, 'effectiveDate') ? formatDate(value(item, 'effectiveDate')) : '—')}</td><td>${value(item, 'isSupplementary') ? statusPill('Supplementary') : statusPill('Primary')}</td><td><a class="action-button" href="${escapeHtml(value(item, 'filePath'))}" target="_blank" rel="noopener">Download</a></td></tr>`).join('');
+      return `<section class="content-panel"><div class="panel-heading"><div><h2>${moduleType === 'Adhoc' ? 'Adhoc Training' : moduleType === 'Refresher' ? 'Procedures Refresher' : 'Procedures Training'}</h2><p>${items.length} available material${items.length === 1 ? '' : 's'}</p></div></div>${tableMarkup(['Title', 'Effective date', 'Type', 'Action'], cards, 'No materials available.')}</section>`;
+    }).join('');
+    pageContent.innerHTML = `<div class="page-heading"><div><p class="eyebrow">AEROAUTH / TRAINING</p><h1>Training materials</h1><p>${isAmo() ? 'Organization-scoped read-only training library.' : 'Training material library maintained by QA.'}</p></div></div>${grouped}`;
+    return;
   } else if (state.page === 'review') {
     title = 'Review queue'; description = isAdmin() ? 'Review submissions awaiting an Admin QA decision.' : 'Submissions awaiting an Admin QA decision.'; headers = ['Item type', 'Submission', 'Organization ID', 'Submitted', 'Action']; rows = reviewRows(filtered(state.data.review, ['itemType', 'description', 'organizationId'])); search = false;
   } else if (state.page === 'audit') {
@@ -269,12 +316,22 @@ async function handleReview(button) {
 async function showStaffDetails(id) {
   try {
     const details = await api(`/api/staff/${encodeURIComponent(id)}`);
+    state.staffDetails = details;
     const staff = value(details, 'staff') || {};
     const amls = value(details, 'aml') || [];
     const scopes = value(details, 'scope') || [];
     const amlRows = amls.map((item) => `<tr><td>${escapeHtml(value(item, 'naaCode'))}</td><td>${escapeHtml(value(item, 'amlNumber'))}</td><td>${formatDate(value(item, 'issueDate'))}</td><td>${formatDate(value(item, 'expiryDate'))}</td></tr>`);
-    const scopeRows = scopes.map((item) => `<tr><td>${escapeHtml(value(item, 'aircraftType'))}</td><td>${escapeHtml(value(item, 'category'))}</td><td>${escapeHtml(value(item, 'level'))}</td><td>${escapeHtml(value(item, 'scopeBasis'))}</td><td>${escapeHtml(value(item, 'location') || '—')}</td><td>${formatDate(value(item, 'effectiveFrom'))} – ${formatDate(value(item, 'effectiveTo'))}</td></tr>`);
-    showDialog('Staff authorization details', `<div class="detail-summary"><strong>${escapeHtml(value(staff, 'fullName'))}</strong><span>${escapeHtml(value(staff, 'staffNumber'))} · ${escapeHtml(value(staff, 'organizationAbbreviation'))} · ${escapeHtml(value(staff, 'stationCode'))}</span><span>${statusPill(value(staff, 'isFrozen') ? 'Frozen' : value(staff, 'authorizationStatus') || value(staff, 'reviewStatus'))}</span></div><section class="detail-section"><h3>Aircraft maintenance licences</h3>${tableMarkup(['Issuing authority', 'AML number', 'Issued', 'Expires'], amlRows, 'No aircraft maintenance licences recorded.')}</section><section class="detail-section"><h3>Authorized scope</h3>${tableMarkup(['Aircraft', 'Category', 'Level', 'Basis', 'Location', 'Effective period'], scopeRows, 'No authorization scope recorded.')}</section>`);
+    const scopeRows = scopes.map((item) => {
+      const endAction = isAdmin() && !value(item, 'effectiveTo') && value(item, 'reviewStatus') === 'Approved'
+        ? `<button class="action-button" data-scope-end="${escapeHtml(value(item, 'scopeId'))}">End scope</button>` : '—';
+      return `<tr><td>${escapeHtml(value(item, 'aircraftType'))}</td><td>${escapeHtml(value(item, 'category'))}</td><td>${escapeHtml(value(item, 'level'))}</td><td>${escapeHtml(value(item, 'scopeBasis'))}</td><td>${escapeHtml(value(item, 'location') || '—')}</td><td>${formatDate(value(item, 'effectiveFrom'))} – ${formatDate(value(item, 'effectiveTo'))}</td><td>${statusPill(value(item, 'reviewStatus'))}</td>${isAdmin() ? `<td>${endAction}</td>` : ''}</tr>`;
+    });
+    const scopeHeaders = isAdmin()
+      ? ['Aircraft', 'Category', 'Level', 'Basis', 'Location', 'Effective period', 'Review status', 'Action']
+      : ['Aircraft', 'Category', 'Level', 'Basis', 'Location', 'Effective period', 'Review status'];
+    const scopeAction = isAdmin() && value(staff, 'reviewStatus') === 'Approved' && value(staff, 'isActive') && !value(staff, 'isFrozen')
+      ? '<button class="button button-primary" data-scope-add>Add scope</button>' : '';
+    showDialog('Staff authorization details', `<div class="detail-summary"><strong>${escapeHtml(value(staff, 'fullName'))}</strong><span>${escapeHtml(value(staff, 'staffNumber'))} · ${escapeHtml(value(staff, 'organizationAbbreviation'))} · ${escapeHtml(value(staff, 'stationCode'))}</span><span>${statusPill(value(staff, 'isFrozen') ? 'Frozen' : value(staff, 'authorizationStatus') || value(staff, 'reviewStatus'))}</span></div><section class="detail-section"><h3>Aircraft maintenance licences</h3>${tableMarkup(['Issuing authority', 'AML number', 'Issued', 'Expires'], amlRows, 'No aircraft maintenance licences recorded.')}</section><section class="detail-section"><div class="panel-heading"><h3>Authorized scope</h3>${scopeAction}</div>${tableMarkup(scopeHeaders, scopeRows, 'No authorization scope recorded.')}</section>`);
   } catch (error) {
     notify(error.message, true);
   }
@@ -425,6 +482,22 @@ async function submitDialogForm(form) {
       isActive: formData.get('isActive') === 'true', notes: formData.get('notes')
     };
     path = `/api/staff/${encodeURIComponent(form.dataset.id)}`;
+  } else if (formType === 'scope') {
+    body = {
+      aircraftTypeId: Number(formData.get('aircraftTypeId')),
+      scopeBasis: formData.get('scopeBasis'),
+      staffAmlId: formData.get('staffAmlId') ? Number(formData.get('staffAmlId')) : null,
+      category: formData.get('category'), level: formData.get('level'),
+      location: formData.get('location') || null,
+      effectiveFrom: formData.get('effectiveFrom'),
+      effectiveTo: formData.get('effectiveTo') || null,
+      notes: formData.get('notes')
+    };
+    path = `/api/staff/${encodeURIComponent(form.dataset.id)}/scope`;
+  } else if (formType === 'end-scope') {
+    body = { effectiveTo: formData.get('effectiveTo'), notes: formData.get('notes') };
+    path = `/api/staff/${encodeURIComponent(form.dataset.id)}/scope/${encodeURIComponent(form.dataset.scopeId)}/end`;
+    method = 'PATCH';
   } else if (formType === 'training') {
     body = {
       organizationId: isAdmin() ? Number(formData.get('organizationId')) : null,
@@ -553,6 +626,9 @@ $('#page-content').addEventListener('click', async (event) => {
   if (event.target.closest('[data-material-add]')) return openActionForm('material');
   const staffDetail = event.target.closest('[data-staff-detail]');
   if (staffDetail) return showStaffDetails(staffDetail.dataset.staffDetail);
+  if (event.target.closest('[data-scope-add]')) return openActionForm('scope', value(state.staffDetails?.staff, 'staffId'));
+  const endScope = event.target.closest('[data-scope-end]');
+  if (endScope) return openActionForm('scope-end', `${value(state.staffDetails?.staff, 'staffId')}:${endScope.dataset.scopeEnd}`);
   const staffEdit = event.target.closest('[data-staff-edit]');
   if (staffEdit) return openActionForm('edit-staff', staffEdit.dataset.staffEdit);
   const staffAction = event.target.closest('[data-staff-action]');
@@ -612,6 +688,12 @@ $('#page-content').addEventListener('click', async (event) => {
 $('#record-dialog-content').addEventListener('change', (event) => {
   if (event.target.id === 'form-organization') populateOperationalOptions();
   if (event.target.name === 'scopeBasis' || event.target.closest('.aml-row')) syncAmlLinks();
+  if (event.target.name === 'scopeBasis' && event.target.id === 'form-scope-basis') {
+    const aml = $('#form-scope-aml');
+    aml.required = event.target.value === 'AMLEndorsed';
+    aml.disabled = event.target.value !== 'AMLEndorsed';
+    if (aml.disabled) aml.value = '';
+  }
 });
 $('#record-dialog-content').addEventListener('input', (event) => {
   if (event.target.closest('.aml-row')) syncAmlLinks();

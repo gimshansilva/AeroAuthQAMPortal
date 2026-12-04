@@ -11,6 +11,19 @@ namespace AeroAuth.Api.Controllers;
 [ApiController, Route("api/staff"), Authorize]
 public class StaffController(IDbConnectionFactory db, ICurrentUser me) : ControllerBase
 {
+    private sealed class StaffScopeTarget
+    {
+        public string ReviewStatus { get; set; } = "";
+        public bool IsActive { get; set; }
+        public bool IsFrozen { get; set; }
+    }
+
+    private sealed class ScopeDateRange
+    {
+        public DateTime EffectiveFrom { get; set; }
+        public DateTime? EffectiveTo { get; set; }
+    }
+
     [HttpGet]
     public async Task<IEnumerable<StaffListItem>> List([FromQuery] int? organizationId, [FromQuery] string? status, [FromQuery] string? search)
     {
@@ -37,7 +50,7 @@ public class StaffController(IDbConnectionFactory db, ICurrentUser me) : Control
             FROM dbo.StaffAml a JOIN dbo.IssuingNaas n ON n.NaaId = a.NaaId WHERE a.StaffId = @id", new { id });
         var scope = await c.QueryAsync(@"
             SELECT sc.ScopeId, t.Name AS AircraftType, sc.ScopeBasis, sc.StaffAmlId, nn.Code AS BackingNaa,
-                   sc.Category, sc.Level, sc.Location, sc.EffectiveFrom, sc.EffectiveTo
+                   sc.Category, sc.Level, sc.Location, sc.EffectiveFrom, sc.EffectiveTo, sc.ReviewStatus
             FROM dbo.StaffScope sc
             JOIN dbo.AircraftTypes t ON t.AircraftTypeId = sc.AircraftTypeId
             LEFT JOIN dbo.IssuingNaas nn ON nn.NaaId = sc.BackingNaaId
@@ -100,7 +113,7 @@ public class StaffController(IDbConnectionFactory db, ICurrentUser me) : Control
     }
 
     /// <summary>Admin QA direct edit. Writes the old and new values to the Admin Actions Log in the same transaction.</summary>
-    [HttpPatch("{id:int}"), Authorize(Policy = "AdminQA")]
+    [HttpPatch("{id:int}"), Authorize(Roles = "AdminQA,ExternalAMO")]
     public async Task<IActionResult> Edit(int id, EditStaffRequest r)
     {
         using var c = db.Create();
@@ -109,6 +122,7 @@ public class StaffController(IDbConnectionFactory db, ICurrentUser me) : Control
 
         var before = await c.QuerySingleOrDefaultAsync<StaffListItem>(Sql.StaffSelect + " WHERE s.StaffId = @id", new { id }, tx);
         if (before is null) return NotFound();
+        if (me.IsAmo && before.OrganizationId != me.OrganizationId) return NotFound();
         if (r.IsTrainer.HasValue && r.IsTrainer.Value != before.IsTrainer)
             return BadRequest(new { error = "Trainer designation changes require an approved trainer nomination." });
 
@@ -122,6 +136,115 @@ public class StaffController(IDbConnectionFactory db, ICurrentUser me) : Control
             new { UserId = me.UserId, id, Notes = r.Notes,
                   Old = JsonSerializer.Serialize(new { before.FullName, before.Email, before.IsActive, before.IsTrainer }),
                   New = JsonSerializer.Serialize(after) }, tx);
+        tx.Commit();
+        return NoContent();
+    }
+
+    /// <summary>Adds an approved scope record to an approved, active staff member and records the change.</summary>
+    [HttpPost("{id:int}/scope"), Authorize(Policy = "AdminQA")]
+    public async Task<IActionResult> AddScope(int id, ManageScopeRequest r)
+    {
+        if (r.ScopeBasis is not ("AMLEndorsed" or "MOETaskBased"))
+            return BadRequest(new { error = "ScopeBasis must be AMLEndorsed or MOETaskBased." });
+        if (r.ScopeBasis == "AMLEndorsed" && r.StaffAmlId is null)
+            return BadRequest(new { error = "An AMLEndorsed scope requires a staff AML." });
+        if (r.ScopeBasis == "MOETaskBased" && r.StaffAmlId is not null)
+            return BadRequest(new { error = "A MOETaskBased scope must not reference a staff AML." });
+        if (r.EffectiveTo is not null && r.EffectiveTo < r.EffectiveFrom)
+            return BadRequest(new { error = "EffectiveTo cannot be before EffectiveFrom." });
+        if (string.IsNullOrWhiteSpace(r.Notes))
+            return BadRequest(new { error = "An audit note is required." });
+
+        using var c = db.Create();
+        await c.OpenAsync();
+        using var tx = c.BeginTransaction();
+
+        var staff = await c.QuerySingleOrDefaultAsync<StaffScopeTarget>(
+            "SELECT ReviewStatus, IsActive, IsFrozen FROM dbo.Staff WHERE StaffId = @id",
+            new { id }, tx);
+        if (staff is null) return NotFound();
+        if (staff.ReviewStatus != "Approved" || !staff.IsActive || staff.IsFrozen)
+            return Conflict(new { error = "Scope can only be added to approved, active, unfrozen staff." });
+
+        var aircraftTypeExists = await c.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM dbo.AircraftTypes WHERE AircraftTypeId = @AircraftTypeId AND IsActive = 1",
+            new { r.AircraftTypeId }, tx);
+        if (aircraftTypeExists == 0) return BadRequest(new { error = "Unknown or inactive aircraft type." });
+
+        if (r.StaffAmlId is not null)
+        {
+            var amlExists = await c.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*) FROM dbo.StaffAml WHERE StaffAmlId = @StaffAmlId AND StaffId = @id",
+                new { r.StaffAmlId, id }, tx);
+            if (amlExists == 0) return BadRequest(new { error = "The selected AML does not belong to this staff member." });
+        }
+
+        var scopeId = await c.ExecuteScalarAsync<int>(@"
+            INSERT dbo.StaffScope
+                (StaffId, AircraftTypeId, ScopeBasis, StaffAmlId, BackingNaaId, Category, Level, Location,
+                 EffectiveFrom, EffectiveTo, ReviewStatus, ReviewedByUserId, ReviewedAt, CreatedByUserId)
+            OUTPUT INSERTED.ScopeId
+            SELECT @id, @AircraftTypeId, @ScopeBasis, a.StaffAmlId, a.NaaId, @Category, @Level, @Location,
+                   @EffectiveFrom, @EffectiveTo, 'Approved', @UserId, SYSUTCDATETIME(), @UserId
+            FROM dbo.Staff s
+            LEFT JOIN dbo.StaffAml a ON a.StaffAmlId = @StaffAmlId AND a.StaffId = @id
+            WHERE s.StaffId = @id",
+            new
+            {
+                id, r.AircraftTypeId, r.ScopeBasis, r.StaffAmlId, r.Category, r.Level, r.Location,
+                r.EffectiveFrom, r.EffectiveTo, UserId = me.UserId
+            }, tx);
+
+        await c.ExecuteAsync(@"
+            INSERT dbo.AdminActionsLog (UserId, ActionType, StaffId, TargetTable, TargetKey, NewValue, Notes)
+            VALUES (@UserId, 'Override', @id, 'StaffScope', @ScopeId, @NewValue, @Notes)",
+            new
+            {
+                UserId = me.UserId, id, ScopeId = scopeId, r.Notes,
+                NewValue = JsonSerializer.Serialize(new
+                {
+                    r.AircraftTypeId, r.ScopeBasis, r.StaffAmlId, r.Category, r.Level,
+                    r.Location, r.EffectiveFrom, r.EffectiveTo
+                })
+            }, tx);
+
+        tx.Commit();
+        return Ok(new { scopeId, reviewStatus = "Approved" });
+    }
+
+    /// <summary>Ends an active scope without deleting its authorization history.</summary>
+    [HttpPatch("{id:int}/scope/{scopeId:int}/end"), Authorize(Policy = "AdminQA")]
+    public async Task<IActionResult> EndScope(int id, int scopeId, EndScopeRequest r)
+    {
+        using var c = db.Create();
+        await c.OpenAsync();
+        using var tx = c.BeginTransaction();
+
+        var old = await c.QuerySingleOrDefaultAsync<ScopeDateRange>(@"
+            SELECT EffectiveFrom, EffectiveTo
+            FROM dbo.StaffScope WHERE ScopeId = @scopeId AND StaffId = @id",
+            new { id, scopeId }, tx);
+        if (old is null) return NotFound();
+        if (old.EffectiveTo is not null) return Conflict(new { error = "This scope already has an end date." });
+        if (r.EffectiveTo < old.EffectiveFrom)
+            return BadRequest(new { error = "EffectiveTo cannot be before EffectiveFrom." });
+        if (string.IsNullOrWhiteSpace(r.Notes))
+            return BadRequest(new { error = "An audit note is required." });
+
+        await c.ExecuteAsync(@"
+            UPDATE dbo.StaffScope SET EffectiveTo = @EffectiveTo, UpdatedAt = SYSUTCDATETIME()
+            WHERE ScopeId = @scopeId AND StaffId = @id AND EffectiveTo IS NULL",
+            new { r.EffectiveTo, id, scopeId }, tx);
+        await c.ExecuteAsync(@"
+            INSERT dbo.AdminActionsLog (UserId, ActionType, StaffId, TargetTable, TargetKey, OldValue, NewValue, Notes)
+            VALUES (@UserId, 'Override', @id, 'StaffScope', @scopeId, @OldValue, @NewValue, @Notes)",
+            new
+            {
+                UserId = me.UserId, id, scopeId, r.Notes,
+                OldValue = JsonSerializer.Serialize(new { effectiveTo = old.EffectiveTo }),
+                NewValue = JsonSerializer.Serialize(new { effectiveTo = r.EffectiveTo })
+            }, tx);
+
         tx.Commit();
         return NoContent();
     }

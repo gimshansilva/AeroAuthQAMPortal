@@ -26,6 +26,7 @@ if (string.IsNullOrWhiteSpace(cfg["Jwt:Issuer"] ) || string.IsNullOrWhiteSpace(c
 
 builder.Services.AddSingleton<IDbConnectionFactory>(_ => new SqlConnectionFactory(connectionString));
 builder.Services.AddSingleton<INotifier, LogNotifier>();
+builder.Services.AddSingleton<PdfDocumentService>();
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
