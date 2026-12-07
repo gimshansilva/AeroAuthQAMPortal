@@ -9,6 +9,8 @@ import {
 
 initializeTheme();
 
+let registerExportUrl = null;
+
 async function loadData() {
   pageContent.innerHTML = '<div class="loading-state">Loading authorization data…</div>';
   const jobs = [
@@ -410,30 +412,45 @@ async function generateRegister() {
       const scopeText = scopes.map((scope) => `${value(scope, 'aircraftType')} ${value(scope, 'category')}/${value(scope, 'level')} · ${value(scope, 'scopeBasis')}`).join('; ');
       return `<tr><td>${escapeHtml(value(staff, 'fullName'))}</td><td>${escapeHtml(value(staff, 'organizationAbbreviation'))}</td><td>${escapeHtml(value(staff, 'stationCode'))}</td><td>${escapeHtml(scopeText || '—')}</td></tr>`;
     });
-    showDialog('Certifying staff register', `<p class="register-reference">${escapeHtml(value(report, 'reference'))}</p><p class="form-help">Generated ${formatDate(value(report, 'generatedAtUtc'))}; only approved, active and unfrozen staff with scope effective today are included.</p>${tableMarkup(['Staff member', 'Organization', 'Station', 'Current scope'], rows, 'No eligible staff matched the register criteria.')}<div class="dialog-actions"><button class="button button-quiet" type="button" data-dialog-cancel>Close</button><button class="button button-primary" type="button" data-export-register>Export CSV</button></div>`);
+    showDialog('Certifying staff register', `<p class="register-reference">${escapeHtml(value(report, 'reference'))}</p><p class="form-help">Generated ${formatDate(value(report, 'generatedAtUtc'))}; only approved, active and unfrozen staff with scope effective today are included.</p>${tableMarkup(['Staff member', 'Organization', 'Station', 'Current scope'], rows, 'No eligible staff matched the register criteria.')}<div class="dialog-actions"><button class="button button-quiet" type="button" data-dialog-cancel>Close</button><a class="button button-primary" data-export-register>Export CSV</a></div>`);
+    prepareRegisterExport(report);
   } catch (error) {
     notify(error.message, true);
   }
 }
 
-function exportRegister() {
-  const entries = value(state.register, 'staff') || [];
+function prepareRegisterExport(report) {
+  const entries = value(report, 'staff');
+  const link = $('#record-dialog-content [data-export-register]');
+  if (!Array.isArray(entries) || !link) {
+    notify('Could not prepare the certifying staff register for export.', true);
+    return;
+  }
+
   const quote = (item) => `"${String(item ?? '').replace(/"/g, '""')}"`;
   const lines = [['Staff member', 'Organization', 'Station', 'Aircraft type', 'Category', 'Level', 'Scope basis', 'Location', 'Effective from', 'Effective to'].map(quote).join(',')];
   entries.forEach((entry) => {
     const staff = value(entry, 's') || {};
-    (value(entry, 'scope') || []).forEach((scope) => lines.push([
+    const scopes = value(entry, 'scope') || [];
+    (scopes.length ? scopes : [{}]).forEach((scope) => lines.push([
       value(staff, 'fullName'), value(staff, 'organizationAbbreviation'), value(staff, 'stationCode'),
       value(scope, 'aircraftType'), value(scope, 'category'), value(scope, 'level'), value(scope, 'scopeBasis'),
       value(scope, 'location'), value(scope, 'effectiveFrom'), value(scope, 'effectiveTo')
     ].map(quote).join(',')));
   });
-  const url = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${value(state.register, 'reference') || 'certifying-staff-register'}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+
+  const reference = value(report, 'reference') || 'certifying-staff-register';
+  const filename = `${String(reference).replace(/[<>:"/\\|?*\x00-\x1F]/g, '-').replace(/[. ]+$/g, '') || 'certifying-staff-register'}.csv`;
+  try {
+    const url = URL.createObjectURL(new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' }));
+    if (registerExportUrl) URL.revokeObjectURL(registerExportUrl);
+    registerExportUrl = url;
+    link.href = url;
+    link.download = filename;
+  } catch (error) {
+    console.error('Could not prepare the certifying staff register:', error);
+    notify('Could not prepare the certifying staff register for export.', true);
+  }
 }
 
 async function submitDialogForm(form) {
@@ -682,8 +699,6 @@ $('#page-content').addEventListener('click', async (event) => {
   const letterButton = event.target.closest('[data-letter]');
   if (letterButton) return showTrainerLetter(letterButton.dataset.letter);
   if (event.target.closest('[data-register]')) return generateRegister();
-  if (event.target.closest('[data-export-register]')) return exportRegister();
-  if (event.target.closest('[data-print-letter]')) return printTrainerLetter();
   const reviewButton = event.target.closest('[data-review]');
   if (reviewButton) handleReview(reviewButton);
 });
@@ -710,8 +725,15 @@ $('#dialog-close').addEventListener('click', () => $('#record-dialog').close());
 $('#record-dialog').addEventListener('click', (event) => {
   if (event.target === $('#record-dialog')) $('#record-dialog').close();
 });
+$('#record-dialog').addEventListener('close', () => {
+  if (!registerExportUrl) return;
+  const url = registerExportUrl;
+  registerExportUrl = null;
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 $('#record-dialog-content').addEventListener('click', (event) => {
   if (event.target.closest('[data-dialog-cancel]')) $('#record-dialog').close();
+  if (event.target.closest('[data-print-letter]')) return printTrainerLetter();
   const addRow = event.target.closest('[data-add-row]');
   if (addRow?.dataset.addRow === 'aml') {
     const container = $('#aml-rows');

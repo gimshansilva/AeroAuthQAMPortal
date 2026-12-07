@@ -50,6 +50,7 @@ button { cursor: pointer; }
 .login-form select { width: 100%; margin-bottom: 15px; }
 .login-form select:focus, .login-form input:focus, .search-input:focus, .filter-select:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgba(39, 120, 91, .1); }
 .button { min-height: 39px; border: 0; border-radius: 4px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; font-weight: 700; font-size: 12px; transition: background .16s ease, transform .16s ease; }
+.button[data-export-register] { text-decoration: none; }
 .button:active { transform: translateY(1px); }
 .button-primary { background: var(--forest); color: white; }
 .button-primary:hover { background: var(--forest-soft); }
