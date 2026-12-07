@@ -83,15 +83,41 @@ In Swagger, click Authorize and paste the token. The dev login returns 404 outsi
 
 # AeroAuth Interface
 
-<img width="1730" height="869" alt="Screenshot 2026-12-02 151602" src="https://github.com/user-attachments/assets/a4b5c17c-d27f-4f1f-8997-4a4fbd7c6f07" />
-<img width="1738" height="872" alt="Screenshot 2026-12-02 151648" src="https://github.com/user-attachments/assets/391d6aed-34a7-4ee4-80bd-1fff62d624d4" />
-<img width="1722" height="871" alt="Screenshot 2026-12-02 151703" src="https://github.com/user-attachments/assets/03fde1f0-1007-4a0c-862c-b23ab6959290" />
-<img width="1738" height="872" alt="Screenshot 2026-12-02 151730" src="https://github.com/user-attachments/assets/639dd6e9-d3fb-4c54-a282-cc582d912e4c" />
-<img width="1720" height="868" alt="Screenshot 2026-12-02 151805" src="https://github.com/user-attachments/assets/fe16bd9a-6e59-4e23-8757-3d71eeafe802" />
-<img width="1712" height="872" alt="Screenshot 2026-12-02 151822" src="https://github.com/user-attachments/assets/060780bf-647a-45d5-93cf-0901e2e4bded" />
-<img width="1718" height="866" alt="Screenshot 2026-12-02 151845" src="https://github.com/user-attachments/assets/1ca25a20-e5fe-4719-9f59-6c9526708b6b" />
-<img width="1724" height="873" alt="Screenshot 2026-12-02 151902" src="https://github.com/user-attachments/assets/acc24c92-2623-4da4-887a-da3c77986fbe" />
-<img width="1732" height="876" alt="Screenshot 2026-12-02 151919" src="https://github.com/user-attachments/assets/806db344-34be-43b8-82c2-38eec1dc57d1" />
+<img width="1904" height="867" alt="Screenshot 2026-12-07 101412" src="https://github.com/user-attachments/assets/24b8cdd6-8f97-441f-97a4-5b5362899ff5" />
+<img width="1902" height="867" alt="Screenshot 2026-12-07 101427" src="https://github.com/user-attachments/assets/bb1c6652-7008-44f4-9961-c16306835b56" />
+<img width="1899" height="869" alt="Screenshot 2026-12-07 101435" src="https://github.com/user-attachments/assets/604ea390-3031-4cb4-9cfe-0936a11e36f1" />
+<img width="1905" height="870" alt="Screenshot 2026-12-07 101446" src="https://github.com/user-attachments/assets/0962a18c-dbe3-4494-acef-0bbed7dd3303" />
+<img width="1904" height="869" alt="Screenshot 2026-12-07 101457" src="https://github.com/user-attachments/assets/1484eb8f-2c0b-4a16-8432-bd763df80fcc" />
+<img width="1905" height="869" alt="Screenshot 2026-12-07 101503" src="https://github.com/user-attachments/assets/62340d0e-cbf4-428b-a544-7cd31cc6696d" />
+<img width="1904" height="870" alt="Screenshot 2026-12-07 101509" src="https://github.com/user-attachments/assets/1031b889-8cf9-48a1-bb55-5c4683b4f8b5" />
+<img width="1905" height="872" alt="Screenshot 2026-12-07 101516" src="https://github.com/user-attachments/assets/b5d95eeb-3998-4977-a4dc-29f7ea8cfa0d" />
+<img width="1902" height="869" alt="Screenshot 2026-12-07 101522" src="https://github.com/user-attachments/assets/a26e8730-021d-4f6e-a94d-125f3d88272e" />
+<img width="1899" height="870" alt="Screenshot 2026-12-07 101528" src="https://github.com/user-attachments/assets/1eccd887-524c-472f-9c36-f3b6d19b4c94" />
+<img width="1904" height="869" alt="Screenshot 2026-12-07 101534" src="https://github.com/user-attachments/assets/3958eca9-ee8c-4de4-9ee5-b911f576b087" />
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
