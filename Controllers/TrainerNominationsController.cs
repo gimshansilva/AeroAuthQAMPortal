@@ -1,6 +1,7 @@
 using AeroAuth.Api.Auth;
 using AeroAuth.Api.Data;
 using AeroAuth.Api.Models;
+using AeroAuth.Api.Services;
 using Dapper;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -8,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace AeroAuth.Api.Controllers;
 
 [ApiController, Route("api/trainer-nominations"), Authorize]
-public class TrainerNominationsController(IDbConnectionFactory db, ICurrentUser me) : ControllerBase
+public class TrainerNominationsController(IDbConnectionFactory db, ICurrentUser me, NotificationHelper notifications) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] string? status)
@@ -16,11 +17,21 @@ public class TrainerNominationsController(IDbConnectionFactory db, ICurrentUser 
         using var c = db.Create();
         return Ok(await c.QueryAsync(@"
             SELECT n.TrainerNominationId, n.OrganizationId, o.Abbreviation AS OrganizationAbbreviation,
-                   n.StaffId, s.FullName AS StaffName, s.StaffNumber, n.Status, n.SubmittedAt,
-                   n.ReviewedAt, n.ReviewComment, n.AuthorizationLetterNumber
+                   n.StaffId, s.FullName AS StaffName, s.StaffNumber, st.StationCode, n.Status, n.SubmittedAt,
+                   n.ReviewedAt, n.ReviewComment, n.AuthorizationLetterNumber,
+                   doc.DocumentArchiveId
             FROM dbo.TrainerNominations n
             JOIN dbo.Organizations o ON o.OrganizationId = n.OrganizationId
             JOIN dbo.Staff s ON s.StaffId = n.StaffId
+            JOIN dbo.Stations st ON st.StationId = s.StationId
+            OUTER APPLY (
+                SELECT TOP 1 d.DocumentArchiveId
+                FROM dbo.DocumentArchive d
+                WHERE d.DocumentType = 'TrainerLetter'
+                  AND d.ReferenceNumber = n.AuthorizationLetterNumber
+                  AND d.Status = 'Issued'
+                ORDER BY d.IssuedAt DESC, d.DocumentArchiveId DESC
+            ) doc
             WHERE (@OrganizationId IS NULL OR n.OrganizationId = @OrganizationId)
               AND (@Status IS NULL OR n.Status = @Status)
             ORDER BY n.SubmittedAt DESC, n.TrainerNominationId DESC",
@@ -34,12 +45,25 @@ public class TrainerNominationsController(IDbConnectionFactory db, ICurrentUser 
         var nomination = await c.QuerySingleOrDefaultAsync(@"
             SELECT n.TrainerNominationId, n.OrganizationId, o.Name AS OrganizationName,
                    o.Abbreviation AS OrganizationAbbreviation, n.StaffId, s.FullName AS StaffName,
-                   s.StaffNumber, st.StationCode, n.Status, n.SubmittedAt, n.ReviewedAt,
-                   n.ReviewComment, n.AuthorizationLetterNumber
+                   s.StaffNumber, s.Email, st.StationCode, n.Status, n.SubmittedAt, n.ReviewedAt,
+                   n.ReviewComment, n.AuthorizationLetterNumber,
+                   sub.DisplayName AS SubmittedByName,
+                   rev.DisplayName AS ReviewedByName,
+                   doc.DocumentArchiveId, doc.FilePath AS LetterFilePath
             FROM dbo.TrainerNominations n
             JOIN dbo.Organizations o ON o.OrganizationId = n.OrganizationId
             JOIN dbo.Staff s ON s.StaffId = n.StaffId
             JOIN dbo.Stations st ON st.StationId = s.StationId
+            LEFT JOIN dbo.Users sub ON sub.UserId = n.SubmittedByUserId
+            LEFT JOIN dbo.Users rev ON rev.UserId = n.ReviewedByUserId
+            OUTER APPLY (
+                SELECT TOP 1 d.DocumentArchiveId, d.FilePath
+                FROM dbo.DocumentArchive d
+                WHERE d.DocumentType = 'TrainerLetter'
+                  AND d.ReferenceNumber = n.AuthorizationLetterNumber
+                  AND d.Status = 'Issued'
+                ORDER BY d.IssuedAt DESC, d.DocumentArchiveId DESC
+            ) doc
             WHERE n.TrainerNominationId = @id AND (@OrganizationId IS NULL OR n.OrganizationId = @OrganizationId)",
             new { id, OrganizationId = me.ScopeOrganization(null) });
         if (nomination is null) return NotFound();
@@ -60,12 +84,21 @@ public class TrainerNominationsController(IDbConnectionFactory db, ICurrentUser 
             SELECT n.AuthorizationLetterNumber, n.ReviewedAt AS IssuedAt,
                    s.FullName AS StaffName, s.StaffNumber, o.Name AS OrganizationName,
                    o.Abbreviation AS OrganizationAbbreviation, st.StationCode,
-                   reviewer.DisplayName AS ApprovedBy
+                   reviewer.DisplayName AS ApprovedBy,
+                   doc.DocumentArchiveId, doc.FilePath
             FROM dbo.TrainerNominations n
             JOIN dbo.Organizations o ON o.OrganizationId = n.OrganizationId
             JOIN dbo.Staff s ON s.StaffId = n.StaffId
             JOIN dbo.Stations st ON st.StationId = s.StationId
             LEFT JOIN dbo.Users reviewer ON reviewer.UserId = n.ReviewedByUserId
+            OUTER APPLY (
+                SELECT TOP 1 d.DocumentArchiveId, d.FilePath
+                FROM dbo.DocumentArchive d
+                WHERE d.DocumentType = 'TrainerLetter'
+                  AND d.ReferenceNumber = n.AuthorizationLetterNumber
+                  AND d.Status = 'Issued'
+                ORDER BY d.IssuedAt DESC, d.DocumentArchiveId DESC
+            ) doc
             WHERE n.TrainerNominationId = @id AND n.Status = 'Approved'
               AND (@OrganizationId IS NULL OR n.OrganizationId = @OrganizationId)",
             new { id, OrganizationId = me.ScopeOrganization(null) });
@@ -85,12 +118,12 @@ public class TrainerNominationsController(IDbConnectionFactory db, ICurrentUser 
         await c.OpenAsync();
         using var tx = c.BeginTransaction();
 
-        var eligible = await c.ExecuteScalarAsync<int>(@"
-            SELECT COUNT(*) FROM dbo.Staff
+        var staffInfo = await c.QuerySingleOrDefaultAsync<dynamic>(@"
+            SELECT StaffId, FullName FROM dbo.Staff
             WHERE StaffId = @StaffId AND OrganizationId = @OrganizationId
               AND ReviewStatus = 'Approved' AND IsActive = 1 AND IsFrozen = 0 AND IsTrainer = 0",
             new { request.StaffId, OrganizationId = organizationId }, tx);
-        if (eligible == 0)
+        if (staffInfo is null)
             return BadRequest(new { error = "Choose an approved, active, unfrozen staff member who is not already a trainer." });
 
         var pending = await c.ExecuteScalarAsync<int>(@"
@@ -141,6 +174,13 @@ public class TrainerNominationsController(IDbConnectionFactory db, ICurrentUser 
             new { UserId = me.UserId, OrganizationId = organizationId, id }, tx);
 
         tx.Commit();
+
+        await notifications.NotifyInternalQaAsync(
+            "ReviewSubmitted",
+            $"Pending trainer nomination: {staffInfo.FullName}",
+            $"{staffInfo.FullName} has been nominated as a trainer and is awaiting Admin QA review.",
+            "TrainerNomination", id.ToString());
+
         return CreatedAtAction(nameof(Get), new { id }, new { trainerNominationId = id, status = "Pending" });
     }
 }

@@ -26,11 +26,13 @@ if (string.IsNullOrWhiteSpace(cfg["Jwt:Issuer"] ) || string.IsNullOrWhiteSpace(c
 
 builder.Services.AddSingleton<IDbConnectionFactory>(_ => new SqlConnectionFactory(connectionString));
 builder.Services.AddSingleton<INotifier, LogNotifier>();
+builder.Services.AddSingleton<NotificationHelper>();
 builder.Services.AddSingleton<PdfDocumentService>();
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
-builder.Services.AddHostedService<CaaslExpiryWorker>();
+builder.Services.AddSingleton<CaaslExpiryWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<CaaslExpiryWorker>());
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -38,7 +40,7 @@ builder.Services.AddRateLimiter(options =>
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions
         {
-            PermitLimit = 5,
+            PermitLimit = 10,
             Window = TimeSpan.FromMinutes(1),
             QueueLimit = 0,
             AutoReplenishment = true

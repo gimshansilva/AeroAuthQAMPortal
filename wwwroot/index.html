@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#015d7d">
   <title>AeroAuth QA Management Portal</title>
   <link rel="icon" type="image/png" href="/images/srilankan-airlines-logo.png">
-  <link rel="stylesheet" href="/styles.css?v=22">
-  <script type="module" src="/app.js?v=10"></script>
+  <link rel="stylesheet" href="/styles.css?v=23">
+  <script type="module" src="/app.js?v=11"></script>
 </head>
 <body>
   <div id="login-screen" class="login-screen">
@@ -38,16 +38,32 @@
       <div class="login-showcase">
         <section class="content-panel login-card">
           <div class="panel-heading">
-            <div><h2>Sign in to AeroAuth</h2><p>Enter your AeroAuth username and password.</p></div>
+            <div><h2 id="login-card-title">Sign in to AeroAuth</h2><p id="login-card-subtitle">Enter your AeroAuth username and password.</p></div>
           </div>
           <form id="login-form" class="login-form">
             <label for="identity">Username</label>
             <input id="identity" name="identity" type="text" autocomplete="username" placeholder="name@aeroauth.local" required>
             <label for="password">Password</label>
             <input id="password" name="password" type="password" autocomplete="current-password" required>
-            <p class="login-note">Development accounts use the shared password <strong>AeroAuth#Dev2026</strong>.</p>
+            <p class="login-note">Development accounts use the shared password <strong>AeroAuth#Dev2026</strong>. External AMO users complete 6-digit OTP verification.</p>
             <div class="login-actions"><button class="button button-primary" type="submit">Continue to portal <span aria-hidden="true">→</span></button></div>
             <p id="login-error" class="form-error" role="alert" hidden></p>
+          </form>
+
+          <!-- GA-001: OTP verification step for External AMO login -->
+          <form id="otp-form" class="login-form" hidden>
+            <p class="otp-info" id="otp-info">Enter the 6-digit One-Time Password (OTP) sent to your email.</p>
+            <div id="otp-dev-hint" class="otp-dev-hint" hidden></div>
+            <label for="otp-code">6-Digit Verification Code</label>
+            <input id="otp-code" name="code" type="text" inputmode="numeric" pattern="\d{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" required class="otp-input">
+            <div class="login-actions otp-actions">
+              <button class="button button-primary" type="submit">Verify OTP &amp; sign in <span aria-hidden="true">→</span></button>
+              <div class="otp-secondary-actions">
+                <button class="button button-quiet otp-link-btn" type="button" id="otp-resend-btn">Resend OTP</button>
+                <button class="button button-quiet otp-link-btn" type="button" id="otp-back-btn">← Back to sign in</button>
+              </div>
+            </div>
+            <p id="otp-error" class="form-error" role="alert" hidden></p>
           </form>
         </section>
       </div>
@@ -81,12 +97,27 @@
           <button class="nav-link" data-page="trainer-nominations">Trainer nominations</button>
           <button class="nav-link admin-internal-only" data-page="approvals">CAASL approvals</button>
           <button class="nav-link" data-page="training-materials">Training materials</button>
+          <button class="nav-link" data-page="documents">Documents</button>
           <button class="nav-link internal-only" data-page="review">Review queue <span id="review-count" class="nav-count" hidden></span></button>
           <button class="nav-link internal-only" data-page="audit">Audit trail</button>
           <button class="nav-link amo-hidden" data-page="organizations">Organizations</button>
           <button class="nav-link admin-only" data-page="reference-data">Reference data</button>
         </nav>
         <div class="topbar-actions">
+          <!-- GA-003: Notification bell & popover -->
+          <div class="notification-anchor">
+            <button id="notification-button" class="button button-quiet notification-button" type="button" aria-label="Notifications" title="Notifications">
+              <span aria-hidden="true">🔔</span>
+              <span id="notification-badge" class="nav-count notification-badge" hidden>0</span>
+            </button>
+            <div id="notification-popover" class="notification-popover" hidden>
+              <div class="notification-popover-head">
+                <strong>Notifications</strong>
+                <button type="button" class="panel-link" id="notification-read-all">Mark all read</button>
+              </div>
+              <div id="notification-list" class="notification-list"></div>
+            </div>
+          </div>
           <button class="button button-quiet theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark mode" aria-pressed="false" title="Switch to dark mode">
             <span class="theme-toggle-icon" aria-hidden="true">☾</span>
             <span class="theme-toggle-label">Dark mode</span>

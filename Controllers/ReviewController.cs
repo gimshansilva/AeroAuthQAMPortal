@@ -10,7 +10,12 @@ using Microsoft.AspNetCore.Mvc;
 namespace AeroAuth.Api.Controllers;
 
 [ApiController, Route("api/review"), Authorize]
-public class ReviewController(IDbConnectionFactory db, ICurrentUser me, INotifier notifier, PdfDocumentService pdf) : ControllerBase
+public class ReviewController(
+    IDbConnectionFactory db,
+    ICurrentUser me,
+    INotifier notifier,
+    NotificationHelper notifications,
+    PdfDocumentService pdf) : ControllerBase
 {
     private class ScopeReviewTarget
     {
@@ -29,7 +34,7 @@ public class ReviewController(IDbConnectionFactory db, ICurrentUser me, INotifie
     {
         using var c = db.Create();
         return await c.QueryAsync<ReviewQueueItem>(
-             @"SELECT ItemType, ItemId, OrganizationId, Description, SubmittedAt FROM dbo.vw_ReviewQueue
+            @"SELECT ItemType, ItemId, OrganizationId, Description, SubmittedAt FROM dbo.vw_ReviewQueue
             UNION ALL
             SELECT CAST('TrainerNomination' AS NVARCHAR(20)), n.TrainerNominationId, n.OrganizationId,
                 CONCAT(s.FullName, N' nominated as trainer'), n.SubmittedAt
@@ -38,15 +43,13 @@ public class ReviewController(IDbConnectionFactory db, ICurrentUser me, INotifie
             ORDER BY SubmittedAt");
     }
 
-    /// <summary>
-    /// Approve or reject a pending item (type = staff or training-session). The update only matches rows that are still
-    /// Pending, so two QA users acting on the same item cannot both succeed: the second gets 409.
-    /// </summary>
     [HttpPut("{type}/{id:int}"), Authorize(Policy = "AdminQA")]
     public async Task<IActionResult> Decide(string type, int id, DecisionRequest r)
     {
-        if (r.Decision is not ("Approved" or "Rejected")) return BadRequest(new { error = "Decision must be Approved or Rejected." });
-        if (r.Decision == "Rejected" && string.IsNullOrWhiteSpace(r.Comment)) return BadRequest(new { error = "A comment is required when rejecting." });
+        if (r.Decision is not ("Approved" or "Rejected"))
+            return BadRequest(new { error = "Decision must be Approved or Rejected." });
+        if (r.Decision == "Rejected" && string.IsNullOrWhiteSpace(r.Comment))
+            return BadRequest(new { error = "A comment is required when rejecting." });
 
         using var c = db.Create();
         await c.OpenAsync();
@@ -60,8 +63,11 @@ public class ReviewController(IDbConnectionFactory db, ICurrentUser me, INotifie
                       WHERE StaffId = @id AND ReviewStatus = 'Pending'", p, tx);
             if (n == 0) return Conflict(new { error = "This item was already reviewed or does not exist." });
 
-            var organizationId = await c.QuerySingleAsync<int>(
-                "SELECT OrganizationId FROM dbo.Staff WHERE StaffId = @id", new { id }, tx);
+            var staffRow = await c.QuerySingleAsync<dynamic>(
+                "SELECT OrganizationId, FullName FROM dbo.Staff WHERE StaffId = @id", new { id }, tx);
+            int organizationId = (int)staffRow.OrganizationId;
+            string staffName = (string)staffRow.FullName;
+
             await c.ExecuteAsync(@"
                 INSERT dbo.ReviewHistory (OrganizationId, ItemType, ItemId, StaffId, Action, FromStatus, ToStatus,
                                           Comment, PerformedByUserId)
@@ -76,10 +82,15 @@ public class ReviewController(IDbConnectionFactory db, ICurrentUser me, INotifie
                     OrganizationId = organizationId,
                     ActionType = $"StaffReview{r.Decision}",
                     id,
-                    Description = $"Staff review for record {id} was {r.Decision.ToLowerInvariant()}."
+                    Description = $"Staff review for {staffName} was {r.Decision.ToLowerInvariant()}."
                 }, tx);
 
             tx.Commit();
+            await notifications.NotifyOrganizationAmosAsync(
+                organizationId, "ReviewDecision",
+                $"Staff {r.Decision}: {staffName}",
+                $"Staff submission for {staffName} has been {r.Decision.ToLowerInvariant()}.{(string.IsNullOrWhiteSpace(r.Comment) ? "" : $" Comment: {r.Comment}")}",
+                "Staff", id.ToString(), sendEmail: true);
             return Ok(new { id, decision = r.Decision });
         }
 
@@ -92,9 +103,7 @@ public class ReviewController(IDbConnectionFactory db, ICurrentUser me, INotifie
             if (n == 0) return Conflict(new { error = "This item was already reviewed or does not exist." });
 
             var target = await c.QuerySingleAsync<TrainingReviewTarget>(@"
-                SELECT OrganizationId, TrainerStaffId
-                FROM dbo.TrainingSessions
-                WHERE SessionId = @id", new { id }, tx);
+                SELECT OrganizationId, TrainerStaffId FROM dbo.TrainingSessions WHERE SessionId = @id", new { id }, tx);
             await c.ExecuteAsync(@"
                 INSERT dbo.ReviewHistory (OrganizationId, ItemType, ItemId, StaffId, Action, FromStatus, ToStatus,
                                           Comment, PerformedByUserId)
@@ -113,34 +122,48 @@ public class ReviewController(IDbConnectionFactory db, ICurrentUser me, INotifie
                     Description = $"Training session {id} was {r.Decision.ToLowerInvariant()}."
                 }, tx);
 
-            if (r.Decision == "Rejected") { tx.Commit(); return Ok(new { id, decision = r.Decision }); }
+            if (r.Decision == "Rejected")
+            {
+                tx.Commit();
+                await notifications.NotifyOrganizationAmosAsync(
+                    target.OrganizationId, "ReviewDecision",
+                    $"Training session #{id} rejected",
+                    $"Training session #{id} was rejected. Reason: {r.Comment}",
+                    "TrainingSession", id.ToString(), sendEmail: true);
+                return Ok(new { id, decision = r.Decision });
+            }
 
-            // Approval releases the dependent output: one numbered certificate per attendee and acknowledged module.
+            // GA-005: Following approval, generate a SEPARATE certificate for EACH attendee
+            // for EVERY acknowledged module, including delivered and supplementary materials!
             var info = await c.QuerySingleAsync<SessionInfo>(@"
                 SELECT o.Abbreviation, t.OrganizationId, YEAR(t.SessionDate) AS [Year],
                        CONVERT(NVARCHAR(10), t.SessionDate, 23) AS SessionDateText, t.Venue
                 FROM dbo.TrainingSessions t JOIN dbo.Organizations o ON o.OrganizationId = t.OrganizationId
                 WHERE t.SessionId = @id", new { id }, tx);
+
             var acknowledgments = (await c.QueryAsync(@"
                 SELECT a.AttendeeId, s.StaffId, s.FullName, s.StaffNumber, s.Email, s.OrganizationId,
-                       m.SessionModuleId, m.ModuleType, tm.Title, tm.Edition,
+                       m.SessionModuleId, m.ModuleType, tm.Title, tm.Edition, tm.IsSupplementary,
                        sm.SupplementaryTitle
                 FROM dbo.AttendeeModuleAcknowledgments a
-                JOIN dbo.SessionAttendees sa ON sa.AttendeeId=a.AttendeeId
-                JOIN dbo.Staff s ON s.StaffId=sa.StaffId
-                JOIN dbo.SessionModules m ON m.SessionModuleId=a.SessionModuleId
-                JOIN dbo.TrainingMaterials tm ON tm.MaterialId=m.MaterialId
+                JOIN dbo.SessionAttendees sa ON sa.AttendeeId = a.AttendeeId
+                JOIN dbo.Staff s ON s.StaffId = sa.StaffId
+                JOIN dbo.SessionModules m ON m.SessionModuleId = a.SessionModuleId
+                JOIN dbo.TrainingMaterials tm ON tm.MaterialId = m.MaterialId
                 OUTER APPLY (
-                    SELECT STRING_AGG(supp.Title, ', ') WITHIN GROUP (ORDER BY supp.Title) AS SupplementaryTitle
+                    SELECT STRING_AGG(CONCAT(supp.Title, ' (Ed. ', supp.Edition, ')'), '; ') WITHIN GROUP (ORDER BY supp.Title) AS SupplementaryTitle
                     FROM dbo.SessionModules suppM
-                    JOIN dbo.TrainingMaterials supp ON supp.MaterialId=suppM.MaterialId
-                    WHERE suppM.SessionId=@id AND supp.IsSupplementary=1
-                      AND supp.SupplementsModuleType=m.ModuleType
+                    JOIN dbo.TrainingMaterials supp ON supp.MaterialId = suppM.MaterialId
+                    WHERE suppM.SessionId = @id
+                      AND supp.IsSupplementary = 1
+                      AND (supp.SupplementsModuleType = m.ModuleType OR supp.SupplementsModuleType IS NULL)
                 ) sm
-                WHERE a.SessionId=@id
-                ORDER BY s.FullName, m.ModuleType",
+                WHERE a.SessionId = @id
+                  AND sa.AttendanceStatus = 'Present'
+                ORDER BY s.FullName, m.ModuleType, tm.Title",
                 new { id }, tx)).ToList();
 
+            var issuedCerts = new List<CertificateRow>();
             foreach (var ack in acknowledgments)
             {
                 var global = new DynamicParameters();
@@ -165,7 +188,7 @@ public class ReviewController(IDbConnectionFactory db, ICurrentUser me, INotifie
                 await c.ExecuteAsync("dbo.usp_GetNextCounter", orgYear, tx, commandType: CommandType.StoredProcedure);
 
                 var number = $"CAMO/ULPROC/{global.Get<int>("@NextValue"):D4}/{info.Abbreviation}/{orgLifetime.Get<int>("@NextValue"):D4}/{info.Year}-{orgYear.Get<int>("@NextValue"):D4}";
-                var moduleTitle = ack.ModuleType switch
+                var moduleTitle = (string)ack.ModuleType switch
                 {
                     "Procedures" => "Procedures Training",
                     "Refresher" => "Procedures Refresher Training",
@@ -174,43 +197,124 @@ public class ReviewController(IDbConnectionFactory db, ICurrentUser me, INotifie
                 var materials = string.IsNullOrWhiteSpace((string?)ack.SupplementaryTitle)
                     ? $"{ack.Title} (Edition {ack.Edition})"
                     : $"{ack.Title} (Edition {ack.Edition}); Supplementary: {ack.SupplementaryTitle}";
-                var filePath = pdf.CreatePdf("Procedures training certificate", number, new[]
+
+                var pdfLines = new[]
                 {
-                    moduleTitle,
-                    $"Attendee: {ack.FullName}",
-                    $"Staff ID: {ack.StaffNumber}",
+                    $"##{moduleTitle}",
+                    $"Certificate Reference: {number}",
+                    "---",
+                    $"Attendee Name: {ack.FullName}",
+                    $"Staff Number: {ack.StaffNumber}",
                     $"Organization: {info.Abbreviation}",
-                    $"Venue: {info.Venue}",
-                    $"Date: {info.SessionDateText}",
-                    $"Materials delivered: {materials}",
-                    "The attendee has successfully completed the listed training."
-                });
-                await c.ExecuteScalarAsync<long>(@"
+                    $"Session Date: {info.SessionDateText}",
+                    $"Venue: {info.Venue ?? "Not specified"}",
+                    $"Training Module: {moduleTitle} ({ack.ModuleType})",
+                    $"Materials Delivered: {materials}",
+                    "---",
+                    "This certifies that the above-named certifying staff member has successfully completed",
+                    "and acknowledged the listed SriLankan Airlines procedures training module and materials."
+                };
+
+                var contentSummary = string.Join("\n", pdfLines);
+                var filePath = pdf.CreatePdf("Procedures Training Certificate", number, pdfLines);
+
+                var docId = await c.ExecuteScalarAsync<long>(@"
                     INSERT dbo.DocumentArchive
-                      (DocumentType, ReferenceNumber, OrganizationId, StaffId, FilePath, Status, IssuedByUserId)
+                      (DocumentType, ReferenceNumber, OrganizationId, StaffId, SessionId, AttendeeId,
+                       SessionModuleId, ModuleType, FilePath, Status, IssuedByUserId, ContentSummary)
                     OUTPUT INSERTED.DocumentArchiveId
-                    VALUES ('Certificate', @number, @OrganizationId, @StaffId, @FilePath, 'Issued', @UserId)",
-                    new { number, OrganizationId = info.OrganizationId, StaffId = (int)ack.StaffId, FilePath = filePath, UserId = me.UserId }, tx);
-                await c.ExecuteAsync("UPDATE dbo.SessionAttendees SET CertificateNumber=@number WHERE AttendeeId=@AttendeeId",
+                    VALUES ('Certificate', @number, @OrganizationId, @StaffId, @SessionId, @AttendeeId,
+                            @SessionModuleId, @ModuleType, @FilePath, 'Issued', @UserId, @ContentSummary)",
+                    new
+                    {
+                        number,
+                        OrganizationId = info.OrganizationId,
+                        StaffId = (int)ack.StaffId,
+                        SessionId = id,
+                        AttendeeId = (int)ack.AttendeeId,
+                        SessionModuleId = (int)ack.SessionModuleId,
+                        ModuleType = (string)ack.ModuleType,
+                        FilePath = filePath,
+                        UserId = me.UserId,
+                        ContentSummary = contentSummary
+                    }, tx);
+
+                // Record every per-module certificate without overwriting earlier modules!
+                await c.ExecuteAsync(@"
+                    INSERT dbo.SessionModuleCertificates
+                        (SessionId, AttendeeId, SessionModuleId, StaffId, OrganizationId,
+                         DocumentArchiveId, CertificateNumber, ModuleType, DeliveredMaterials, Status)
+                    VALUES (@SessionId, @AttendeeId, @SessionModuleId, @StaffId, @OrganizationId,
+                            @DocId, @number, @ModuleType, @Materials, 'Issued')",
+                    new
+                    {
+                        SessionId = id,
+                        AttendeeId = (int)ack.AttendeeId,
+                        SessionModuleId = (int)ack.SessionModuleId,
+                        StaffId = (int)ack.StaffId,
+                        OrganizationId = info.OrganizationId,
+                        DocId = docId,
+                        number,
+                        ModuleType = (string)ack.ModuleType,
+                        Materials = materials
+                    }, tx);
+
+                await c.ExecuteAsync(@"
+                    INSERT dbo.CertificateHistory
+                        (AttendeeId, OrganizationId, CertificateNumber, EventType, PerformedByUserId)
+                    VALUES (@AttendeeId, @OrganizationId, @number, 'Issued', @UserId)",
+                    new
+                    {
+                        AttendeeId = (int)ack.AttendeeId,
+                        OrganizationId = info.OrganizationId,
+                        number,
+                        UserId = me.UserId
+                    }, tx);
+
+                // Keep SessionAttendees.CertificateNumber set to the first issued cert for backward compatibility
+                await c.ExecuteAsync(@"
+                    UPDATE dbo.SessionAttendees
+                    SET CertificateNumber = COALESCE(CertificateNumber, @number)
+                    WHERE AttendeeId = @AttendeeId",
                     new { number, AttendeeId = (int)ack.AttendeeId }, tx);
-                if (ack.ModuleType == "Procedures")
+
+                if ((string)ack.ModuleType == "Procedures")
                 {
                     await c.ExecuteAsync(@"
-                        UPDATE dbo.Staff SET ProceduresTrainingComplete=1, UpdatedAt=SYSUTCDATETIME()
-                        WHERE StaffId=@StaffId",
+                        UPDATE dbo.Staff SET ProceduresTrainingComplete = 1, UpdatedAt = SYSUTCDATETIME()
+                        WHERE StaffId = @StaffId",
                         new { StaffId = (int)ack.StaffId }, tx);
                 }
+
+                issuedCerts.Add(new CertificateRow
+                {
+                    AttendeeId = (int)ack.AttendeeId,
+                    CertificateNumber = number,
+                    FullName = (string)ack.FullName,
+                    Email = (string?)ack.Email,
+                    ModuleType = (string)ack.ModuleType,
+                    DocumentArchiveId = docId
+                });
             }
             tx.Commit();
 
-            var certs = (await c.QueryAsync<CertificateRow>(@"
-                SELECT a.AttendeeId, a.CertificateNumber, s.FullName, s.Email
-                FROM dbo.SessionAttendees a JOIN dbo.Staff s ON s.StaffId = a.StaffId
-                WHERE a.SessionId = @id AND a.CertificateNumber IS NOT NULL", new { id })).ToList();
-            foreach (var cert in certs.Where(x => !string.IsNullOrWhiteSpace(x.Email)))
-                await notifier.SendAsync(cert.Email!, "Procedures training certificate " + cert.CertificateNumber,
-                    $"Dear {cert.FullName}, your training session has been approved. Certificate number: {cert.CertificateNumber}.");
-            return Ok(new { id, decision = r.Decision, certificates = certs.Select(x => new { x.FullName, x.CertificateNumber }) });
+            foreach (var cert in issuedCerts.Where(x => !string.IsNullOrWhiteSpace(x.Email)))
+                await notifier.SendAsync(cert.Email!, $"Training certificate {cert.CertificateNumber}",
+                    $"Dear {cert.FullName}, your {cert.ModuleType} training session has been approved. Certificate number: {cert.CertificateNumber}.");
+
+            await notifications.NotifyOrganizationAmosAsync(
+                target.OrganizationId, "ReviewDecision",
+                $"Training session #{id} approved ({issuedCerts.Count} certificate(s))",
+                $"Training session #{id} has been approved and {issuedCerts.Count} individual module certificate(s) have been issued.",
+                "TrainingSession", id.ToString(), sendEmail: false);
+
+            return Ok(new
+            {
+                id,
+                decision = r.Decision,
+                certificateCount = issuedCerts.Count,
+                certificates = issuedCerts.Select(x => new { x.FullName, x.ModuleType, x.CertificateNumber, x.DocumentArchiveId })
+            });
         }
 
         if (type.Equals("TrainerNomination", StringComparison.OrdinalIgnoreCase)
@@ -259,25 +363,36 @@ public class ReviewController(IDbConnectionFactory db, ICurrentUser me, INotifie
 
                 var organizationAddress = await c.QuerySingleOrDefaultAsync<string>(
                     "SELECT CONCAT(ISNULL(Address, Name), ' ', ISNULL(Abbreviation,'')) FROM dbo.Organizations WHERE OrganizationId=@OrganizationId",
-                    new { target.OrganizationId }, tx);
-                if (organizationAddress is null) organizationAddress = target.OrganizationAbbreviation;
-                var letterPath = pdf.CreatePdf("Trainer authorization letter", letterNumber, new[]
+                    new { target.OrganizationId }, tx) ?? target.OrganizationAbbreviation;
+
+                var letterLines = new[]
                 {
-                    "Trainer Authorization",
-                    $"Organization address: {organizationAddress}",
-                    $"Nominee: {target.FullName}",
-                    $"Organization: {target.OrganizationAbbreviation}",
-                    $"Prior training date: {(target.PriorTrainingDate.HasValue ? target.PriorTrainingDate.Value.ToString("yyyy-MM-dd") : "Not recorded")}",
+                    "##Trainer Authorization Letter",
+                    $"Reference Number: {letterNumber}",
+                    $"Controlled Form: QA-GN-TR-a",
+                    "---",
+                    $"Organization: {organizationAddress}",
+                    $"Authorized Trainer: {target.FullName}",
+                    $"Prior Training Date: {(target.PriorTrainingDate.HasValue ? target.PriorTrainingDate.Value.ToString("yyyy-MM-dd") : "Not recorded")}",
                     $"Instructor: {target.PriorInstructor ?? "Not recorded"}",
-                    "The nominee is authorized to deliver SriLankan Airlines procedures training.",
-                    $"Controlled form: QA-GN-TR-a, Revision System-issued"
-                });
+                    "---",
+                    "The nominee is hereby authorized to deliver SriLankan Airlines procedures training",
+                    "for the above-mentioned maintenance organization in accordance with approved procedures."
+                };
+                var letterPath = pdf.CreatePdf("Trainer Authorization Letter", letterNumber, letterLines);
                 await c.ExecuteAsync(@"
                     INSERT dbo.DocumentArchive
-                      (DocumentType, ReferenceNumber, OrganizationId, StaffId, FilePath, Status, IssuedByUserId)
-                    VALUES ('TrainerLetter', @LetterNumber, @OrganizationId, @StaffId, @FilePath, 'Issued', @UserId)",
-                    new { LetterNumber = letterNumber, target.OrganizationId, target.StaffId,
-                          FilePath = letterPath, UserId = me.UserId }, tx);
+                      (DocumentType, ReferenceNumber, OrganizationId, StaffId, FilePath, Status, IssuedByUserId, ContentSummary)
+                    VALUES ('TrainerLetter', @LetterNumber, @OrganizationId, @StaffId, @FilePath, 'Issued', @UserId, @ContentSummary)",
+                    new
+                    {
+                        LetterNumber = letterNumber,
+                        target.OrganizationId,
+                        target.StaffId,
+                        FilePath = letterPath,
+                        UserId = me.UserId,
+                        ContentSummary = string.Join("\n", letterLines)
+                    }, tx);
                 if (!string.IsNullOrWhiteSpace(target.Email))
                     await notifier.SendAsync(target.Email, "Trainer authorization letter " + letterNumber,
                         $"Dear {target.FullName}, your trainer authorization letter has been issued: {letterNumber}.",
@@ -312,6 +427,13 @@ public class ReviewController(IDbConnectionFactory db, ICurrentUser me, INotifie
                 }, tx);
 
             tx.Commit();
+            await notifications.NotifyOrganizationAmosAsync(
+                target.OrganizationId, "ReviewDecision",
+                $"Trainer nomination {r.Decision}: {target.FullName}",
+                letterNumber is not null
+                    ? $"Trainer nomination for {target.FullName} was approved. Letter {letterNumber} issued."
+                    : $"Trainer nomination for {target.FullName} was rejected. Reason: {r.Comment}",
+                "TrainerNomination", id.ToString(), sendEmail: false);
             return Ok(new { id, decision = r.Decision, authorizationLetterNumber = letterNumber });
         }
 
@@ -354,6 +476,11 @@ public class ReviewController(IDbConnectionFactory db, ICurrentUser me, INotifie
                 }, tx);
 
             tx.Commit();
+            await notifications.NotifyOrganizationAmosAsync(
+                target.OrganizationId, "ReviewDecision",
+                $"Scope request {r.Decision}",
+                $"Scope request #{id} was {r.Decision.ToLowerInvariant()}.",
+                "StaffScope", id.ToString(), sendEmail: false);
             return Ok(new { id, decision = r.Decision });
         }
 

@@ -49,6 +49,11 @@ public class StaffListItem
     public string StaffNumber { get; set; } = "";
     public string FullName { get; set; } = "";
     public string? Email { get; set; }
+    public string? Phone { get; set; }
+    public string? JobTitle { get; set; }
+    public string? StampNumber { get; set; }
+    public string? SignaturePath { get; set; }
+    public string? StampPath { get; set; }
     public bool IsActive { get; set; }
     public bool IsFrozen { get; set; }
     public bool IsTrainer { get; set; }
@@ -57,6 +62,8 @@ public class StaffListItem
     public string AuthorizationStatus { get; set; } = "";
     public DateTime? LastVerifiedDate { get; set; }
     public string VerificationStatus { get; set; } = "";
+    public int CertificateCount { get; set; }
+    public int DocumentCount { get; set; }
 }
 
 public class AmlInput
@@ -89,14 +96,25 @@ public class CreateStaffRequest
     [Required, StringLength(30)] public string StaffNumber { get; set; } = "";
     [Required, StringLength(150)] public string FullName { get; set; } = "";
     [EmailAddress, StringLength(256)] public string? Email { get; set; }
+    [StringLength(40)] public string? Phone { get; set; }
+    [StringLength(100)] public string? JobTitle { get; set; }
+    [StringLength(60)] public string? StampNumber { get; set; }
+    [StringLength(500)] public string? SignaturePath { get; set; }
+    [StringLength(500)] public string? StampPath { get; set; }
     public List<AmlInput> Aml { get; set; } = new();
     public List<ScopeInput> Scope { get; set; } = new();
 }
 
 public class EditStaffRequest
 {
+    public int? StationId { get; set; }
     [StringLength(150)] public string? FullName { get; set; }
     [EmailAddress, StringLength(256)] public string? Email { get; set; }
+    [StringLength(40)] public string? Phone { get; set; }
+    [StringLength(100)] public string? JobTitle { get; set; }
+    [StringLength(60)] public string? StampNumber { get; set; }
+    [StringLength(500)] public string? SignaturePath { get; set; }
+    [StringLength(500)] public string? StampPath { get; set; }
     public bool? IsActive { get; set; }
     public bool? IsTrainer { get; set; }
     [StringLength(500)] public string? Notes { get; set; }
@@ -128,6 +146,12 @@ public class FreezeRequest
 }
 
 public class NotesRequest { [StringLength(500)] public string? Notes { get; set; } }
+
+public class VerifyAllRequest
+{
+    public int? OrganizationId { get; set; }
+    public List<int>? StaffIds { get; set; }
+}
 
 public class DocumentActionRequest
 {
@@ -202,6 +226,11 @@ public class TrainingMaterialCreateRequest
     [Required, StringLength(10)] public string ModuleType { get; set; } = "";
     [Required, StringLength(30)] public string Edition { get; set; } = "";
     [Required, StringLength(500)] public string FilePath { get; set; } = "";
+    public DateTime? EffectiveDate { get; set; }
+    public bool IsSupplementary { get; set; }
+    [StringLength(10)] public string? SupplementsModuleType { get; set; }
+    public int? OrganizationId { get; set; }
+    public int? StationId { get; set; }
 }
 
 public class SessionInfo
@@ -219,9 +248,18 @@ public class CertificateRow
     public string? CertificateNumber { get; set; }
     public string FullName { get; set; } = "";
     public string? Email { get; set; }
+    public string? ModuleType { get; set; }
+    public long? DocumentArchiveId { get; set; }
 }
 
-// ---- organizations, stations, approvals, reference
+// ---- organizations, stations, approvals, reference, reports
+public class InlineStationInput
+{
+    [Required, StringLength(10)] public string StationCode { get; set; } = "";
+    [Required, StringLength(100)] public string City { get; set; } = "";
+    [StringLength(150)] public string? StationName { get; set; }
+}
+
 public class CreateOrganizationRequest
 {
     [Required, StringLength(200)] public string Name { get; set; } = "";
@@ -234,6 +272,7 @@ public class CreateOrganizationRequest
     [StringLength(500)] public string? Address { get; set; }
     [StringLength(500)] public string? ContractDocumentPath { get; set; }
     [EmailAddress, StringLength(256)] public string? PrimaryQMAdLogin { get; set; }
+    public List<InlineStationInput> Stations { get; set; } = new();
 }
 
 public class UpdateOrganizationRequest : CreateOrganizationRequest
@@ -245,6 +284,7 @@ public class UpdateStationRequest
 {
     [StringLength(10)] public string? StationCode { get; set; }
     [StringLength(100)] public string? City { get; set; }
+    [StringLength(150)] public string? StationName { get; set; }
     public bool? IsActive { get; set; }
     [StringLength(500)] public string? Reason { get; set; }
 }
@@ -254,6 +294,7 @@ public class CreateStationRequest
     [Required] public int OrganizationId { get; set; }
     [Required, StringLength(10)] public string StationCode { get; set; } = "";
     [Required, StringLength(100)] public string City { get; set; } = "";
+    [StringLength(150)] public string? StationName { get; set; }
 }
 
 public class CreateApprovalRequest
@@ -274,6 +315,20 @@ public class ReferenceCreateRequest
 }
 
 public class ActiveRequest { public bool IsActive { get; set; } }
+
+public class RegisterFilterRequest
+{
+    public int? OrganizationId { get; set; }
+    public List<int>? StationIds { get; set; }
+    public string? Search { get; set; }
+    public string? Status { get; set; }
+    public string? VerificationStatus { get; set; }
+    public int? AircraftTypeId { get; set; }
+    public string? ScopeBasis { get; set; }
+    public string? Category { get; set; }
+    public bool IncludeFrozen { get; set; }
+    public bool IncludeInactive { get; set; }
+}
 
 public class ScopeRow
 {
