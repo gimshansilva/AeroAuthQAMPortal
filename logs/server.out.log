@@ -1,0 +1,27 @@
+Using launch settings from Properties\launchSettings.json...
+info: Microsoft.Hosting.Lifetime[14]
+      Now listening on: http://localhost:5080
+info: Microsoft.Hosting.Lifetime[0]
+      Application started. Press Ctrl+C to shut down.
+info: Microsoft.Hosting.Lifetime[0]
+      Hosting environment: Development
+info: Microsoft.Hosting.Lifetime[0]
+      Content root path: C:\Users\kavee\OneDrive\Desktop\AeroAuthQAMPortal
+info: AeroAuth.Api.Services.CaaslExpiryWorker[0]
+      CAASL expiry run done: 0 reminders, 0 stop-work notices.
+info: AeroAuth.Api.Services.CaaslExpiryWorker[0]
+      Staff verification overdue check done: 5 overdue staff across 2 organization(s).
+info: AeroAuth.Api.Services.LogNotifier[0]
+      EMAIL to gat.user@aeroauth.local: AeroAuth verification code | Your AeroAuth One-Time Password (OTP) is 539312. It expires in 10 minutes.
+info: AeroAuth.Api.Services.LogNotifier[0]
+      EMAIL to gat.user@aeroauth.local: AeroAuth verification code | Your AeroAuth One-Time Password (OTP) is 261432. It expires in 10 minutes.
+info: AeroAuth.Api.Services.CaaslExpiryWorker[0]
+      Staff verification overdue check done: 5 overdue staff across 2 organization(s).
+info: AeroAuth.Api.Services.LogNotifier[0]
+      EMAIL to gat.user@aeroauth.local: AeroAuth verification code | Your AeroAuth One-Time Password (OTP) is 481521. It expires in 10 minutes.
+info: AeroAuth.Api.Services.LogNotifier[0]
+      EMAIL to gat.user@aeroauth.local: AeroAuth verification code | Your AeroAuth One-Time Password (OTP) is 598613. It expires in 10 minutes.
+info: AeroAuth.Api.Services.LogNotifier[0]
+      EMAIL to gat.user@aeroauth.local: AeroAuth verification code | Your AeroAuth One-Time Password (OTP) is 125079. It expires in 10 minutes.
+info: AeroAuth.Api.Services.LogNotifier[0]
+      EMAIL to gat.user@aeroauth.local: AeroAuth verification code | Your AeroAuth One-Time Password (OTP) is 546542. It expires in 10 minutes.
